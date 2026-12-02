@@ -1,0 +1,20 @@
+{
+  "name": "qwen3-base-0.6b",
+  "title": "Qwen3-TTS 12Hz 0.6B Base (voice cloning, small)",
+  "python": "E:/Zfilmcraft_JPN/tools/qwen3-tts/.venv/Scripts/python.exe",
+  "script": "E:/Zfilmcraft_JPN/tools/tts_bench/wrappers/qwen3_tts.py",
+  "args": ["--mode", "base-0.6b"],
+  "cwd": "E:/Zfilmcraft_JPN/tools/qwen3-tts",
+  "env": {"HF_HOME": "G:/Gtemp/tts_bench/hf"},
+  "capabilities": {"clone": true, "presets": [], "design": false, "instruct": false,
+                   "accentControl": false, "frontEnd": "model", "languages": ["ja", "en", "zh", "ko"]},
+  "sampleRate": 24000,
+  "measured": {"loadSeconds": null, "vramGb": null, "secondsPerChar": null},
+  "source": {"code": "https://github.com/QwenLM/Qwen3-TTS (pip qwen-tts 0.1.1)",
+             "weights": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base@<not downloaded>"},
+  "licence": {"code": "Apache-2.0", "weights": "Apache-2.0",
+              "seenAt": ["https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base"]},
+  "watermark": "none (not mentioned in the model card)",
+  "changes": ["none to the install; the helper takes a model id via --model, so the wrapper passes Qwen/Qwen3-TTS-12Hz-0.6B-Base"],
+  "notes": "NOT DOWNLOADED, NOT TESTED: the shell of this session cannot resolve huggingface.co (DNS error), so the weights (about 0.9B parameters in BF16 per the model card, the repository is not gated) could not be fetched. Download with: HF_HOME=G:/Gtemp/tts_bench/hf <qwen venv python> -c \"from huggingface_hub import snapshot_download as s; s('Qwen/Qwen3-TTS-12Hz-0.6B-Base')\" on a connected shell, then run the smoke test. The load itself also needs the speech tokenizer files that the model repository references; if the helper's from_pretrained fetches them from another repository they will land in the same HF_HOME. No changes to the helper are needed."
+}

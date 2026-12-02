@@ -1,0 +1,43 @@
+{
+  "name": "voicevox",
+  "title": "VOICEVOX ENGINE 0.26.1 (DirectML build)",
+  "python": "C:/Users/Gisa_M3/AppData/Local/Programs/Python/Python310/python.exe",
+  "script": "E:/Zfilmcraft_JPN/tools/tts_bench/wrappers/voicevox_tts.py",
+  "cwd": "G:/Gtemp/tts_bench/engines/voicevox/engine",
+  "env": {},
+  "capabilities": {
+    "clone": false,
+    "presets": ["四国めたん/ノーマル (female default, id 2)", "玄野武宏/ノーマル (male default, id 11)", "44 characters, 128 styles: see --list-speakers"],
+    "design": false,
+    "instruct": false,
+    "accentControl": true,
+    "frontEnd": "dictionary",
+    "languages": ["ja"],
+    "kana": true,
+    "userDict": true
+  },
+  "sampleRate": 24000,
+  "measured": {"loadSeconds": 4.19, "vramGb": 0.5, "secondsPerChar": 0.006},
+  "measuredNotes": "DirectML (default --device cuda:0): wrapper start 4.2 s, first line 2.6 s (warm-up), then 0.16-0.24 s per 6 s of audio. CPU (--device cpu): start 2.5 s, 0.6-0.75 s per line. VRAM is peak memory.used minus before, approximate because other processes use the GPU. No gpu.lock needed with --device cpu.",
+  "source": {
+    "code": "https://github.com/VOICEVOX/voicevox_engine@9760a028196c42928a167aa7b09038a4e13cdde4 (tag 0.26.1)",
+    "weights": "bundled in the release asset https://github.com/VOICEVOX/voicevox_engine/releases/download/0.26.1/voicevox_engine-windows-directml-0.26.1.7z.001 (sha256 09399801b88f9105db89fd190020664cba03b468dacc0e762377e84d972e8bb0, voice libraries 0.17.x)"
+  },
+  "licence": {
+    "code": "LGPL-3.0 or a separate licence without source disclosure (dual)",
+    "weights": "per character, 44 characters: credit 「VOICEVOX:<name>」 required; 42 allow commercial and non-commercial (5 of them with conditions), 2 (No.7, ユーレイちゃん) non-commercial only. See voicevox_terms.json",
+    "seenAt": [
+      "https://github.com/VOICEVOX/voicevox_engine/blob/0.26.1/LICENSE",
+      "https://github.com/VOICEVOX/voicevox_engine/blob/0.26.1/LGPL_LICENSE",
+      "engine/resources/engine_manifest_assets/terms_of_service.md (inside the install)",
+      "GET /speakers + /speaker_info `policy` (tools/tts_bench/engines/voicevox_terms.json)"
+    ]
+  },
+  "termsFile": "E:/Zfilmcraft_JPN/tools/tts_bench/engines/voicevox_terms.json",
+  "watermark": "none",
+  "changes": [
+    "none to the engine; portable 7z extracted as is",
+    "the engine saves its user dictionary to %LOCALAPPDATA%/voicevox-engine/voicevox-engine/user_dict.json (cannot be moved); the wrapper uses it only if empty/absent and restores it"
+  ],
+  "notes": "Reference point for dictionary front end + preset voices. Optional job fields: kana (AquesTalk-style kana with accent marks), userDict (words via the engine API, priority default 10). refAudio is ignored with a note (default female voice). Defaults: female 四国めたん ノーマル, male 玄野武宏 ノーマル ('speaker': 'female' | 'male')."
+}

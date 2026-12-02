@@ -1,0 +1,30 @@
+{
+  "name": "irodori",
+  "title": "Irodori-TTS v4.1-Small (MIT)",
+  "python": "G:/Gtemp/tts_bench/engines/irodori/.venv/Scripts/python.exe",
+  "script": "E:/Zfilmcraft_JPN/tools/tts_bench/wrappers/irodori_tts.py",
+  "cwd": "G:/Gtemp/tts_bench/engines/irodori/repo",
+  "env": {"HF_HOME": "G:/Gtemp/tts_bench/hf"},
+  "capabilities": {"clone": true, "presets": [], "design": true, "instruct": true,
+                   "accentControl": false, "frontEnd": "model", "languages": ["ja"]},
+  "sampleRate": 48000,
+  "measured": {"loadSeconds": 17, "vramGb": 5.7, "secondsPerChar": 0.027},
+  "source": {"code": "https://github.com/Aratako/Irodori-TTS@382205679ebc32295b7d1bfb329327d04c8f4eed",
+             "weights": "https://huggingface.co/Aratako/Irodori-TTS-v4.1-Small@2b28324dc263ed5e6638b3cf3dd94c82ead07b4b"},
+  "licence": {"code": "MIT",
+              "weights": "MIT (every Irodori-TTS card read is MIT except v4-Large and v4-Large-Quantized: Gemma Terms of Use). The cards add ethical restrictions: no impersonation without consent, no deepfakes or misinformation.",
+              "seenAt": ["https://github.com/Aratako/Irodori-TTS/blob/main/LICENSE",
+                         "https://huggingface.co/Aratako/Irodori-TTS-v4.1-Small",
+                         "https://huggingface.co/Aratako/Semantic-DACVAE-Japanese-32dim",
+                         "https://huggingface.co/sbintuitions/modernbert-ja-310m"]},
+  "watermark": "SilentCipher (Sony), payload IRDTS, applied automatically to every output when the silentcipher package and its sony/silentcipher model load; no CLI or API switch (upstream default, left on)",
+  "changes": ["Python 3.11 instead of 3.12 (sentencepiece 0.1.99 has no cp312 Windows wheel)",
+              "torch 2.10.0+cu128 as the upstream cu128 extra pins it (no replacement needed)",
+              "uv sync --extra cu128 into G:/Gtemp/tts_bench/engines/irodori/.venv (UV_PROJECT_ENVIRONMENT)",
+              "no upstream source modified"],
+  "variants": {
+    "small": {"hf": "Aratako/Irodori-TTS-v4.1-Small", "commercial": true, "steps": 40},
+    "mf": {"hf": "Aratako/Irodori-TTS-v4.1-Small-MF", "commercial": true, "steps": 4, "note": "MeanFlow-distilled, same licence (MIT); run with --variant mf"}
+  },
+  "notes": "refText is accepted but unused (the model takes no transcript). instruct maps to the caption (alone: voice design; with refAudio: style-controlled cloning). No refAudio and no speaker: no reference, a seed-random voice. speaker is reported unsupported (no presets). Reference capped by the checkpoint (120 s per README, 30 s legacy), about 30 s of clean speech recommended; one output at most 30 s; max_text_len from checkpoint metadata (256 tokens fallback). Text goes through NFKC, a small replace table and a tokenizer, no G2P. Warm-up: first job about 2.6 s, later about 1 s."
+}
