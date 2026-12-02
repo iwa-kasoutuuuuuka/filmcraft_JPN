@@ -14,7 +14,7 @@ effects, music and pauses. Everything it could not interpret is listed in the re
 The input is the decoded dump (01_シナリオ/*/*.json, see its このフォルダについて.txt); nothing in it is
 ever written to. Pictures and sounds are found through ``assets.py`` (class ``Assets``) beside this
 file; without it every file name resolves to nothing and the script has no pictures or audio.
-The path policy, the options and what is lost are described in docs/eve-burst-convert.md.
+The path policy, the options and what is lost are described in docs/knowhow/eve-burst-convert.md.
 Standard library only.
 """
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run one EVE episode from its adapted script to an mp4 (personal study; docs/eve-burst-episode-run.md).
+"""Run one EVE episode from its adapted script to an mp4 (personal study; docs/knowhow/eve-burst-episode-run.md).
 
     python episode_run.py --episode 2                       # E:/filmcraft_JPN/eve_out/ep02/
     python episode_run.py --script some.fcscript.json --work-dir E:/filmcraft_JPN/eve_out/epXX

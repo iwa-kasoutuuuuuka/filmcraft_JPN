@@ -4,7 +4,7 @@
         [--variants DIR] [--out other.json] [--overwrite] [--report FILE]
     python sprite_variants.py --script story.fcscript.json --root ... --list     # what to draw
 
-The game has no open-mouth or blink pictures (docs/eve-burst-assets.md, "Mouth and blink variants"),
+The game has no open-mouth or blink pictures (docs/knowhow/eve-burst-assets.md, "Mouth and blink variants"),
 so they are drawn outside FilmCraft and saved next to each other under one naming rule. For a sprite
 `kyo01bd.png` (the file name of the expression's `image`) the variants are, in `<variants>/kyo/`:
 

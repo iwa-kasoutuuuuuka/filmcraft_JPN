@@ -24,7 +24,7 @@ The input is one script with both sides (``merge_routes.py``), in story order. T
 
 Nothing is rewritten here: lines are only dropped by the two rules above. Everything read is
 treated as hostile (sizes and counts capped, a bad file refused with a message). Standard library
-only. See docs/eve-burst-convert.md.
+only. See docs/knowhow/eve-burst-convert.md.
 """
 
 from __future__ import annotations

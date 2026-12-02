@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check an adapted episode against its draft (the files of ``episode_plan.py``).
 
-The rules of the adaptation (docs/eve-burst-convert.md, "Adapting an episode"):
+The rules of the adaptation (docs/knowhow/eve-burst-convert.md, "Adapting an episode"):
 
 - a **recorded** line (``voiceFile``) may only be deleted: its text, speaker, kind and recording
   stay as they were (a ``reading`` may be added);

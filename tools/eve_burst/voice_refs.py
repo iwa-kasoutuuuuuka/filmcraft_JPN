@@ -8,7 +8,7 @@ The data folder (never part of this repository) holds, per character code, a fol
 
   1. counts, per character code and per speaker name, the dialogue lines of the whole game against
      the lines that have a recorded voice (the gap that script.synthesize must fill), and
-  2. picks for every character the best 1-3 reference clips for voice cloning (docs/eve-burst-voices.md
+  2. picks for every character the best 1-3 reference clips for voice cloning (docs/knowhow/eve-burst-voices.md
      explains the scoring) and writes them as JSON that can be pasted into a script character's
      "voice" field: {"koj": {"refAudio": "...", "refText": "...", "seconds": 6.4, "why": "..."}}.
 

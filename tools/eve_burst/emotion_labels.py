@@ -2,7 +2,7 @@
 """Emotion labels for script lines, written to `instruct` as "<label>（<strength>）" (for example 怒り（強）).
 
 A synthesizer that knows the label can pick a matching reference clip (Qwen3-TTS cloning) or style
-(Style-Bert-VITS2) per line; see docs/eve-burst-tts-quality.md §10. Labels come from, in order:
+(Style-Bert-VITS2) per line; see docs/knowhow/eve-burst-tts-quality.md §10. Labels come from, in order:
 
   1. a label already in `instruct` (kept unless --overwrite);
   2. the character's expression: a map from the expression name's number (aka06ad → "06") to a label,

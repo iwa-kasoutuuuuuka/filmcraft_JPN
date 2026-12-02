@@ -5,7 +5,7 @@ Qwen3-TTS reads kanji by itself (no reading dictionary), so rarer words (絵画 
 物騒 → むっそう) and names come out wrong now and then. Writing the whole line in kana fixes the reading
 but risks the intonation, so this tool keeps the kanji and writes only the misread words as ruby in the
 line's `reading` (`｜絵画《かいが》`; FilmCraft speaks the ruby and the subtitle keeps the text,
-docs/script.md). See docs/eve-burst-tts-quality.md for the measurements behind it.
+docs/script.md). See docs/knowhow/eve-burst-tts-quality.md for the measurements behind it.
 
     check   transcribe each synthesized line twice, with a phoneme recogniser (sounds, so 上手 read as
             うわて shows) and Whisper (words), compare both with the expected reading (pyopenjtalk-plus,

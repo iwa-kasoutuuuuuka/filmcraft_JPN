@@ -3,7 +3,7 @@
     python mouth_cutouts.py --root "E:/filmcraft_JPN/PS2_EVE_Bursterror解析データ" aka koj \
         [--out-dir DIR] [--blink-source aka 05] [--overwrite] [--report FILE] [--dry-run]
 
-The game has no open/closed pairs of one face (docs/eve-burst-assets.md, "Sprites"), but the
+The game has no open/closed pairs of one face (docs/knowhow/eve-burst-assets.md, "Sprites"), but the
 expressions of one costume are often drawn on the same body: `aka00ad` (mouth closed) and `aka01ad`
 (mouth open, other eyebrows) differ only around the eyes and the mouth. This tool finds those
 differences and pastes the rectangles over each other, so the variants keep the canvas, the place

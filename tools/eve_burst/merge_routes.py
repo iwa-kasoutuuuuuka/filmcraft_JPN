@@ -18,7 +18,7 @@ two sides never collide; minor characters (``n001``...) that differ between the 
 Paths inside the scripts are rewritten so they stay right from the folder of ``--out``.
 
 Everything read is treated as hostile: sizes and counts are capped and a bad file is refused with
-a message. Standard library only. See docs/eve-burst-convert.md.
+a message. Standard library only. See docs/knowhow/eve-burst-convert.md.
 """
 
 from __future__ import annotations
