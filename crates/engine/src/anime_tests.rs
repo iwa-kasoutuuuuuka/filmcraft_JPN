@@ -5,7 +5,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use crate::Session;
-use crate::anime::{Audio, Movie, Opts, PlanEnv, plan, split_caption};
+use crate::anime::{Audio, Movie, Opts, PlanEnv, plan, settle_short, split_caption};
 use filmcraft_project::script::{Script, ScriptLine};
 use filmcraft_speech::FixedSynthesizer;
 use filmcraft_speech::synth::write_wav16;
@@ -558,6 +558,17 @@ fn the_run_can_export_the_finished_sequence() {
     let want = r["steps"][2]["seconds"].as_f64().unwrap();
     assert!(src.info().has_audio() && src.info().video.is_some());
     assert!((src.info().duration.seconds() - want).abs() < 0.25, "{} vs {want}", src.info().duration.seconds());
+    // a lighter copy: the bitrate reaches the export
+    let small = pr.dir.join("episode_small.mp4");
+    let r = run(
+        &mut s,
+        "anime.run",
+        json!({"path": pr.path, "out": pr.dir.join("tts"), "width": 320, "height": 180, "fps": 12, "export": small, "bitrateKbps": 300}),
+    );
+    assert_eq!(r["ok"], json!(true), "{r}");
+    let item = s.export_queue.items.last().unwrap();
+    assert_eq!(item.settings.bitrate_kbps, 300);
+    assert!(small.is_file());
     let _ = std::fs::remove_dir_all(&pr.dir);
 }
 
@@ -1541,4 +1552,55 @@ fn sound_effects_sit_under_the_voices_and_the_check_measures_them() {
     // a hostile margin is refused, not a crash
     assert!(s.execute("anime.build", json!({"path": path, "effectsBelowVoiceLu": f64::MAX})).is_err());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn cap(a: f64, b: f64, t: &str) -> (Tick, Tick, String) {
+    (Tick::from_seconds_f64(a), Tick::from_seconds_f64(b), t.to_string())
+}
+
+#[test]
+fn a_subtitle_too_short_to_read_is_merged_with_a_neighbour() {
+    let min = Tick::from_seconds_f64(0.4);
+    // the short tail joins the piece before it
+    let out = settle_short(vec![cap(0.0, 2.0, "長い文の前半です。"), cap(2.0, 2.25, "はい。")], min, 72);
+    assert_eq!(out, vec![cap(0.0, 2.25, "長い文の前半です。はい。")]);
+    // a short first piece joins the one after it
+    let out = settle_short(vec![cap(0.0, 0.2, "えっ、"), cap(0.2, 2.0, "そうなの？")], min, 72);
+    assert_eq!(out, vec![cap(0.0, 2.0, "えっ、そうなの？")]);
+    // too long together, or one character: left as they are
+    let long = vec![cap(0.0, 2.0, "あいうえおかきくけこ"), cap(2.0, 2.2, "さしすせそ")];
+    assert_eq!(settle_short(long.clone(), min, 12), long);
+    let one = vec![cap(0.0, 0.1, "あ")];
+    assert_eq!(settle_short(one.clone(), min, 72), one);
+    // off
+    let two = vec![cap(0.0, 0.1, "あい"), cap(0.1, 1.0, "うえお")];
+    assert_eq!(settle_short(two.clone(), Tick::ZERO, 72), two);
+    // several short pieces end as one, and the merge always ends
+    let many: Vec<_> = (0..20).map(|i| cap(i as f64 * 0.1, (i + 1) as f64 * 0.1, "ああ")).collect();
+    let out = settle_short(many, min, 72);
+    assert_eq!(out.len(), 1);
+    assert_eq!((out[0].0, out[0].1), (Tick::ZERO, Tick::from_seconds_f64(2.0)));
+}
+
+#[test]
+fn a_short_spoken_line_keeps_its_subtitle_on_screen_into_the_pause() {
+    let rate = FrameRate::from_f64(24.0);
+    let mut f = fake();
+    f.audio.insert("a3".into(), 0.2);
+    let pl = plan(&story(), rate, &Opts::default(), &mut f);
+    let a3 = pl.cues.iter().find(|c| c.line == "a3").unwrap();
+    let (a, b, _) = a3.captions.first().unwrap();
+    assert!((*b - *a).seconds() >= 0.4 - 1e-9 || *b == a3.end, "{a:?} {b:?} cue end {:?}", a3.end);
+    assert!(*b <= a3.end);
+}
+
+#[test]
+fn voice_levelling_range_and_minimum_subtitle_time_are_options() {
+    let o = Opts::default();
+    assert_eq!((o.voice_level_max_db, o.min_caption_seconds), (12.0, 0.4));
+    let mut s = Session::default();
+    let bad = s.execute("anime.build", json!({"path": "nowhere.fcscript.json", "voiceLevelMaxDb": 99}));
+    assert!(bad.is_err_and(|e| e.to_string().contains("voiceLevelMaxDb")));
+    let bad = s.execute("anime.build", json!({"path": "nowhere.fcscript.json", "minCaptionSeconds": -1}));
+    assert!(bad.is_err_and(|e| e.to_string().contains("minCaptionSeconds")));
 }

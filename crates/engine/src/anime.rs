@@ -84,8 +84,14 @@ pub struct Opts {
     pub blink: bool,
     /// Backgrounds are scaled to fill the frame (a 1280x720 picture in a 1080p sequence).
     pub fit_background: bool,
-    /// Voices are brought to the same loudness (within +-12 dB).
+    /// Voices are brought to the same loudness (within +-`voice_level_max_db`).
     pub level_voices: bool,
+    /// The most a voice is raised or lowered by `level_voices`, dB. A recording further off than
+    /// this keeps the difference (and is reported by `anime.check`); raising more also raises its noise.
+    pub voice_level_max_db: f64,
+    /// A subtitle is shown at least this long, seconds: a short one is merged with its neighbour,
+    /// or runs on into the line's pause (0: off).
+    pub min_caption_seconds: f64,
     /// The loudness voices are brought to, LUFS (None: the median voice).
     pub voice_lufs: Option<f64>,
     /// Length of a scene's fade in, seconds.
@@ -125,6 +131,8 @@ impl Default for Opts {
             blink: true,
             fit_background: true,
             level_voices: true,
+            voice_level_max_db: 12.0,
+            min_caption_seconds: 0.4,
             voice_lufs: None,
             transition_seconds: 0.5,
             left_x: 0.25,
@@ -180,6 +188,8 @@ impl Opts {
             o.level_voices = b;
         }
         o.voice_lufs = num(p, "voiceLufs", -60.0, 0.0, cmd)?.or(o.voice_lufs);
+        o.voice_level_max_db = num(p, "voiceLevelMaxDb", 0.0, 30.0, cmd)?.unwrap_or(o.voice_level_max_db);
+        o.min_caption_seconds = num(p, "minCaptionSeconds", 0.0, 5.0, cmd)?.unwrap_or(o.min_caption_seconds);
         o.transition_seconds = num(p, "transitionSeconds", 0.05, 10.0, cmd)?.unwrap_or(o.transition_seconds);
         o.left_x = num(p, "leftX", 0.0, 1.0, cmd)?.unwrap_or(o.left_x);
         o.right_x = num(p, "rightX", 0.0, 1.0, cmd)?.unwrap_or(o.right_x);
@@ -453,6 +463,50 @@ pub(crate) fn spread(pieces: &[String], start: Tick, end: Tick, rate: FrameRate)
     out
 }
 
+/// Merge each subtitle shown for less than `min` into a neighbour (the earlier one, else the later),
+/// as long as the two together stay within `max_chars`. One character, or a pair that would be too
+/// long, is left as it is.
+pub(crate) fn settle_short(mut caps: Vec<(Tick, Tick, String)>, min: Tick, max_chars: usize) -> Vec<(Tick, Tick, String)> {
+    if min.0 <= 0 {
+        return caps;
+    }
+    let short = |c: &(Tick, Tick, String)| c.1 - c.0 < min && c.2.chars().count() > 1;
+    // each pass merges one pair, so the list shrinks and this ends
+    for _ in 0..caps.len() {
+        let pair = (0..caps.len()).filter(|&i| caps.get(i).is_some_and(short)).find_map(|i| {
+            if i > 0 && fits_pair(&caps, i - 1, i, max_chars) {
+                Some(i - 1)
+            } else if fits_pair(&caps, i, i + 1, max_chars) {
+                Some(i)
+            } else {
+                None
+            }
+        });
+        let Some(i) = pair else { break };
+        merge_at(&mut caps, i);
+    }
+    caps
+}
+
+fn fits_pair(caps: &[(Tick, Tick, String)], i: usize, j: usize, max_chars: usize) -> bool {
+    match (caps.get(i), caps.get(j)) {
+        (Some(a), Some(b)) => a.2.chars().count().saturating_add(b.2.chars().count()) <= max_chars,
+        _ => false,
+    }
+}
+
+/// Merge `caps[i]` and `caps[i + 1]` into one subtitle spanning both.
+fn merge_at(caps: &mut Vec<(Tick, Tick, String)>, i: usize) {
+    if i + 1 >= caps.len() {
+        return;
+    }
+    let b = caps.remove(i + 1);
+    if let Some(a) = caps.get_mut(i) {
+        a.1 = b.1;
+        a.2 = join_pieces(&[std::mem::take(&mut a.2), b.2]);
+    }
+}
+
 /// Lay the script out in time. Pure: the environment answers questions about files, `rate` is the
 /// sequence's frame rate.
 pub fn plan(script: &Script, rate: FrameRate, o: &Opts, env: &mut dyn PlanEnv) -> Plan {
@@ -649,7 +703,10 @@ pub fn plan(script: &Script, rate: FrameRate, o: &Opts, env: &mut dyn PlanEnv) -
                 let plain = filmcraft_text::ruby::parse(&line.text).plain;
                 let pieces = split_caption(&plain, o.caption_chars);
                 let tail = secs(0.2).min(pause);
-                captions = spread(&pieces, cue_start, snap(cue_start + speech + tail).min(end).max(cue_start + one), rate);
+                let min = secs(o.min_caption_seconds);
+                // a short line's subtitle runs on into its pause, so it can be read
+                let cap_end = snap(cue_start + speech + tail).max(snap(add(cue_start, min))).min(end).max(cue_start + one);
+                captions = settle_short(spread(&pieces, cue_start, cap_end, rate), min, o.caption_chars.saturating_mul(2));
             }
             // the sub CG: a movie or a new one ends the last; an empty one only ends it
             if (video.is_some() || line.sub_cg.is_some()) && std::mem::take(&mut cg_open) {
@@ -1500,8 +1557,10 @@ fn place_all(s: &mut Session, p: &Value, l: &Loaded, o: &Opts, pl: &Plan, rate: 
     if o.level_voices
         && let (Some(target), true) = (voice_target, measured.len() >= 2)
     {
-        let gains: HashMap<filmcraft_project::ClipId, f64> =
-            measured.iter().filter_map(|(id, l)| Some((*id, (target - l).clamp(-12.0, 12.0))).filter(|(_, g)| g.abs() >= 0.5)).collect();
+        let gains: HashMap<filmcraft_project::ClipId, f64> = measured
+            .iter()
+            .filter_map(|(id, l)| Some((*id, (target - l).clamp(-o.voice_level_max_db, o.voice_level_max_db))).filter(|(_, g)| g.abs() >= 0.5))
+            .collect();
         if !gains.is_empty() {
             leveled = gains.len();
             s.edit("Level Voices", |pr, _| {
@@ -1867,7 +1926,7 @@ fn run_all(s: &mut Session, p: &Value) -> Result<Value> {
     let base = {
         let mut b = p.clone();
         if let Some(o) = b.as_object_mut() {
-            for k in ["export", "preset", "pickVoices", "synthesize", "check"] {
+            for k in ["export", "preset", "exportSettings", "bitrateKbps", "pickVoices", "synthesize", "check"] {
                 o.remove(k);
             }
         }
@@ -1932,6 +1991,13 @@ fn run_all(s: &mut Session, p: &Value) -> Result<Value> {
         if let Some(pre) = str_p(p, "preset") {
             q["preset"] = json!(pre);
         }
+        // a lighter copy to look at (the files of a 30-minute episode run to gigabytes at the default)
+        if let Some(st) = p.get("exportSettings").filter(|v| v.is_object()) {
+            q["settings"] = st.clone();
+        }
+        if let Some(kbps) = p.get("bitrateKbps").filter(|v| !v.is_null()) {
+            q["bitrateKbps"] = kbps.clone();
+        }
         match s.execute("export.queue.add", q) {
             Ok(r) => {
                 // the queue says Ok even when the encode failed: look at this export's own status
@@ -1979,7 +2045,7 @@ pub fn commands() -> Vec<CommandSpec> {
         spec(
             "anime.run",
             "Run Anime Pipeline",
-            r#"{"path":str,"pickVoices":bool=false,"synthesize":bool=true,"check":bool=true,"export":str?,"preset":str?,"out":str?,"name":str?,"language":str?,"python":str?,"script":str?,"device":str?,"…build options":any?}"#,
+            r#"{"path":str,"pickVoices":bool=false,"synthesize":bool=true,"check":bool=true,"export":str?,"preset":str?,"exportSettings":ExportSettings?,"bitrateKbps":n?,"out":str?,"name":str?,"language":str?,"python":str?,"script":str?,"device":str?,"…build options":any?}"#,
             run_all,
             true,
         ),
