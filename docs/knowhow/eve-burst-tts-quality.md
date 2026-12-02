@@ -410,7 +410,7 @@ A2（SBV2）を採るなら、加えてキャラごとの SBV2 の学習（1 人
 - テスト: `script::tests::a_line_label_picks_the_voice_style`、`voice_styles_round_trip_and_are_checked`、
   `script_tools_tests::a_labelled_line_is_spoken_from_the_voice_style_of_its_label`。品質ゲート（fmt、clippy `-D warnings`、
   `cargo test -p filmcraft-engine -p filmcraft-project` 421＋79 件、`cargo xtask layers`）通過。文書は
-  [script.md](script.md)「Voice styles」と [text-to-speech.md](text-to-speech.md)。
+  [script.md](../script.md)「Voice styles」と [text-to-speech.md](../text-to-speech.md)。
 
 ### 11.2 道具（Python、`tools/eve_burst/`）
 

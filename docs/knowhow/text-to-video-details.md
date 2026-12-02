@@ -11,6 +11,13 @@
 その過程で、第 3・4・8・10・12・16・17・19 話の入力も、話をつなぐ修正の前の古い台本だったことが分かり、これも回し直した。
 いまは第 2〜30 話の入力がすべて最終の `adapted/` と一致している（4.2 の A）。
 
+**2026-11-13 の追記:** この文書の 3.9 と 4 節までの数字は「最初の一括実行」のもの。そのあと全 30 話を作り直した
+（11-10 夜〜11-11、3.10）。理由は、最初の一括実行が古い CLI で動いて感情別の参照が効いていなかったこと、画面の機能が全話で
+使われていなかったことなど。いまの全話はその作り直しの版で、4.4 に課題 A〜Q のその後をまとめた。
+
+**2026-11-12 の追記:** この文書は前作(30 話)の詳しい記録。2 作目と TTS の比較を含めた総まとめは [text-to-video.md](text-to-video.md)、
+文書の一覧は [README.md](README.md)。
+
 題材にしたのは、利用者本人の PS2 ゲーム「EVE burst error PLUS」の解析ダンプ（個人の技術検証。作品のテキスト・
 画像・音声はリポジトリに入れず、公開もしない）。この文書にも作品の台詞は載せていない。数値は、各文書に書かれた
 実測値と、作業セッションの引き継ぎメモ・結果ファイル（`result.json`、`episodes_review.md`）の値だけを使う。
@@ -54,36 +61,36 @@
 
 | 工程 | 担うもの | 場所 | 詳細 |
 |---|---|---|---|
-| ① 台本化（ゲーム） | `eve_to_script.py`（命令列を解釈して 1 本道にする）、汎用の `game2script.py` | `tools/eve_burst/`、`tools/game2script/` | [eve-burst-convert.md](eve-burst-convert.md)、[game-import.md](game-import.md) |
-| ① 台本化（小説） | 未着手。LLM が台本 JSON を直接書く想定 | — | [novel-to-anime.md](novel-to-anime.md) §1.1、§5 |
+| ① 台本化（ゲーム） | `eve_to_script.py`（命令列を解釈して 1 本道にする）、汎用の `game2script.py` | `tools/eve_burst/`、`tools/game2script/` | [eve-burst-convert.md](eve-burst-convert.md)、[game-import.md](../game-import.md) |
+| ① 台本化（小説） | 未着手。LLM が台本 JSON を直接書く想定 | — | [novel-to-anime.md](../novel-to-anime.md) §1.1、§5 |
 | ② 順路・話数 | `when` / `requires` / `route`、`merge_routes.py`、`episode_plan.py` | `tools/eve_burst/` | [eve-burst-convert.md](eve-burst-convert.md) |
 | ②′ 画面の指定 | `eve_to_script.py --screen`（ムービー、小窓、立ち位置、フェード、立ち絵を出さない場面）、作り済みの話へ行 id で写す `screen_fields.py` | 同上 | 同上「The screen」 |
 | ③ 脚色 | `adapt.py`（view / apply）、`check_adaptation.py` | 同上 | 同上「Adapting an episode」 |
-| ④ 検証 | `script.validate` | `crates/engine` | [script.md](script.md) |
+| ④ 検証 | `script.validate` | `crates/engine` | [script.md](../script.md) |
 | ⑤ 声の割当 | `script.pickVoices`、`voice_refs.py`、`apply_voices.py`、`extras_voices.py` | `crates/engine`、`tools/eve_burst/` | [eve-burst-voices.md](eve-burst-voices.md) |
-| ⑥ 合成 | `script.synthesize` → `speech.synthesize` → `filmcraft_tts.py`（Qwen3-TTS） | `crates/speech`、`tools/qwen3-tts/` | [text-to-speech.md](text-to-speech.md)、[README](../tools/qwen3-tts/README.md) |
-| ⑦ 口パク | `script.lipsync`、`lipsync.analyze` | `crates/audio-dsp` | [script.md](script.md)「Lip sync」 |
+| ⑥ 合成 | `script.synthesize` → `speech.synthesize` → `filmcraft_tts.py`（Qwen3-TTS） | `crates/speech`、`tools/qwen3-tts/` | [text-to-speech.md](../text-to-speech.md)、[README](../../tools/qwen3-tts/README.md) |
+| ⑦ 口パク | `script.lipsync`、`lipsync.analyze` | `crates/audio-dsp` | [script.md](../script.md)「Lip sync」 |
 | ⑧ 立ち絵差分 | `mouth_cutouts.py`、`sprite_variants.py`、`protagonist_sprites.py` | `tools/eve_burst/` | [eve-burst-assets.md](eve-burst-assets.md) |
-| ⑨ 組み立て | `anime.build` | `crates/engine/src/anime.rs` | [script.md](script.md)「Building the sequence」 |
+| ⑨ 組み立て | `anime.build` | `crates/engine/src/anime.rs` | [script.md](../script.md)「Building the sequence」 |
 | ⑩ 検査 | `anime.check` | 同上 | 同上 |
 | ⑪ 書き出し・通し | `anime.run`（`export.queue.add` を待つ） | 同上 | 同上 |
 | 素材の対応 | `assets.py`（シナリオ内の名前 → ファイル） | `tools/eve_burst/` | [eve-burst-assets.md](eve-burst-assets.md) |
 | 擬音の分類 | `onomatopoeia.py` | `tools/eve_burst/` | 3.6 節 |
 | 感情ラベル | `emotion_labels.py`（表情番号と文面の記号から `instruct` に `怒り（強）` などを書く） | `tools/eve_burst/` | [eve-burst-tts-quality.md](eve-burst-tts-quality.md) §10.1 |
-| 感情別の参照 | `voice_styles.py pick / apply`（ラベル別の参照クリップを選んで `voice.styles` に書く） | `tools/eve_burst/` | 同 §11.2、[script.md](script.md)「Voice styles」 |
+| 感情別の参照 | `voice_styles.py pick / apply`（ラベル別の参照クリップを選んで `voice.styles` に書く） | `tools/eve_burst/` | 同 §11.2、[script.md](../script.md)「Voice styles」 |
 | TTS の読みの検品 | `tts_readings.py check / apply / refs`（2 つの認識器で聞き返し、誤読語だけルビに） | `tools/eve_burst/` | 3.3 節、同 §5 |
 | TTS の読み（別系統、廃止） | `readings.py`（名前辞書＋ Whisper medium）。2026-11-10 に `tts_readings.py` へ一本化し、リポジトリには入れていない | – | 4.2 の N |
 | 1 話の一括実行 | `episode_run.py`（段階ごとの成果物で再開できる） | `tools/eve_burst/` | [eve-burst-episode-run.md](eve-burst-episode-run.md)、3.9 節 |
 
 画像は生成しない。背景・立ち絵・口と瞬きの差分は外から持ち込み、FilmCraft は置くだけ
-（[novel-to-anime.md](novel-to-anime.md) §3）。
+（[novel-to-anime.md](../novel-to-anime.md) §3）。
 
 ## 2. 機能一覧
 
 ### 2.1 台本の形式
 
 `*.fcscript.json`（version 1）は、プロジェクトの外の独立した JSON。要点だけ書く（全項目は
-[script.md](script.md)「Format」）。
+[script.md](../script.md)「Format」）。
 
 - **characters**: `name`、`voice`（`refAudio` + `refText` でクローン、または `speaker` + `instruct` でプリセット。
   `styles` に感情ラベル別の参照を持たせると、行の `instruct` がそのラベルで始まるとき、その参照でクローンする）、
@@ -113,7 +120,7 @@
 | | `anime.check` | 並べた結果の自動検査 |
 | | `anime.run` | 検証 → 参照選択（任意）→ 合成 → 組み立て → 検査 → 書き出し（任意）を、最初に失敗した工程で止まりながら通す |
 
-`anime.build` が作るトラック（詳細は [script.md](script.md)）:
+`anime.build` が作るトラック（詳細は [script.md](../script.md)）:
 
 | トラック | 内容 |
 |---|---|
@@ -232,7 +239,7 @@ pause）を適用し、`check_adaptation.py` と `script.validate` で機械的�
   同じ話者の落ち着いた 2 本をつなぐ。自動の選定（`voice_refs.py`）は、文面の調子 40 点を含む 100 点満点で採点するが、
   音声側に調子のラベルは無いので、最後は F0 と耳で決める。
 - 参照の `refText` を付ける（付けないと話者埋め込みだけで、クローンの質が下がる）。声の権利と同意に注意
-  （[text-to-speech.md](text-to-speech.md)）。
+  （[text-to-speech.md](../text-to-speech.md)）。
 - **`refText` は録音と一字一句そろえる。** 台詞の対応表には、録音に入っていない文が混じることがある。小次郎の参照
   （2 本をつないだ 11.9 秒）の `refText` の先頭に、録音にない 1 文が入っていた。直すと、比較 20 行の誤読語の残りが
   80 % → 77 %、第 1 話を合成し直した初回の誤読行が 34 → 16 になった（読みへの効果は小さいが、原理的に正しく費用はゼロ）。
@@ -331,8 +338,9 @@ FilmCraft 側は `voice.styles` と、行の `instruct` のラベルで参照を
 - 感情のスタイルを指定すると、行ごとの声の高さと音量の差は付いたが（差 88 Hz / 5.8 dB）、幅は広がらず、話速が 3 割速くなり、
   誤読と崩れが増えた（4/24 行）。小次郎の録音に感情の強い台詞がほとんどなく、誇張すると学習していない領域に出るため。
 - **決定: 全話は B1（Qwen3-TTS の感情別参照）で回す。** Style-Bert-VITS2 は見送り、茜のモデル学習は止めた。
+  （注: 最初の一括実行は古い CLI で動き、B1 は効いていなかった。3.10 の作り直しで効いた。）
 - 一方、標準語の女性ナレーションでは、学習不要の配布モデル（`jvnv-F2-jp`、CC BY-SA 4.0 のクレジットが要る）が、
-  訛りの点で Qwen3-TTS より適していた（[photo-video-knowhow.md](photo-video-knowhow.md) 2.4）。
+  訛りの点で Qwen3-TTS より適していた（[photo-video.md](photo-video.md) 2.4）。
   **規則:** 声の不満が「読み」か「訛り・抑揚」か「棒読み」かを先に切り分ける。読みはルビ、棒読みは感情別の参照、
   訛りはアクセントを辞書で付けるエンジン。三つは別の問題。
 - アクセントの自動採点は自然さの指標にならなかった（声優本人の録音のほうが辞書の予測から外れる: 予測どおりの
@@ -356,7 +364,7 @@ FilmCraft 側は `voice.styles` と、行の `instruct` のラベルで参照を
 - **訛り。** Qwen3-TTS の日本語は、読みをルビで直しても方言のような訛りが残ることがある（利用者の指摘、2026-11-09）。
   標準語の語りが要るなら、アクセントを辞書で付ける Style-Bert-VITS2 の配布モデル（女性は `jvnv-F2-jp`、学習不要、
   CC BY-SA 4.0 のクレジットが要る）を `script.synthesize` の `script`・`model` で呼ぶ。詳細は
-  [photo-video-knowhow.md](photo-video-knowhow.md) 2.4。EVE の全話は Qwen3-TTS（B1）で作ったので、この訛りへの対処は
+  [photo-video.md](photo-video.md) 2.4。EVE の全話は Qwen3-TTS（B1）で作ったので、この訛りへの対処は
   していない（4.2 の C）。
 
 ### 3.4 立ち絵
@@ -428,9 +436,10 @@ Gemini 版で補う。小次郎は髪で目が隠れる 3 枚があり、瞬き�
 - **書き出し。** 1080p・24 fps・H.264。30 分の話が 11〜13 分（約 60 fps 相当）で書き出せる。
   ただし**ファイルが大きい**: 27〜31 分の話で 0.9〜3.0 GB、64〜66 分の話で 4.2〜4.3 GB。
   30 本で約 60 GiB。ビットレートの指定はまだ詰めていない（4.2 の J）。
-- **作業フォルダはディスクの速いほうへ。** 作業用の `E:` は HDD なので、話ごとの作業フォルダ（合成 WAV、段階ごとの台本、
-  プロジェクト、mp4）は SSD の `F:\Temp` にジャンクションで置いた（第 4 話以降の実体は `F:\Temp\eve_out\epNN`）。
-  台本や手順書のパスは `E:` のまま変わらない。
+- **作業フォルダはディスクの速いほうへ。** `E:` は HDD なので、話ごとの作業フォルダ（合成 WAV、段階ごとの台本、
+  プロジェクト、mp4）は SSD にジャンクションで置いた。台本や手順書のパスは `E:` のまま変わらない。
+  （この SSD の `F:` は 2026-11-12 に取り外され、作業フォルダは `E:` の実フォルダに戻った。新しい作業は `G:`、
+  消えてよい一時ファイルは `R:` の RAM ディスク。3.10。）
 - **間。** ゲームの録音は前後に約 0.28 秒の無音を含むので、`pause` を 0.2 にした（第 1 話の推奨設定）。
   録音のない行は 7 字/秒で長さを見積もる。
 - **大きな台本。** 字幕トラックは 1 本入れるたびに並べ替えるので遅い。全話の連結はせず、話ごとに組み立てる。
@@ -454,6 +463,7 @@ Gemini 版で補う。小次郎は髪で目が隠れる 3 枚があり、瞬き�
   合否を決める。人が全部読む運用にしない。
 - **モデルの使い分け。** 内容の判断が要る仕事（脚色、感情ラベルの見直し）は Opus、手順書どおりに話数順に回す仕事は
   Sonnet 1 本、と分けた。Sonnet には例外の一覧（3.9）を渡し、該当したら自分で直さず Opus に回す。
+  Fable と Haiku を含めた 4 段の目安は [text-to-video.md](text-to-video.md) の 12.6。
 
 ### 3.9 全話の一括実行（`episode_run.py`）
 
@@ -468,7 +478,7 @@ Gemini 版で補う。小次郎は髪で目が隠れる 3 枚があり、瞬き�
 手順書は [eve-burst-episode-run.md](eve-burst-episode-run.md)。第 1 話（v8）と第 2 話を Opus のセッションが通して確かめ、
 第 3 話以降は Sonnet のセッション 1 本が話数順に回した。
 
-**結果（第 3〜30 話は 2026-11-09 17:37 〜 11-10 09:51）。**
+**結果（最初の一括実行。第 3〜30 話は 2026-11-09 17:37 〜 11-10 09:51。のちに 3.10 で作り直した）。**
 
 | 項目 | 値 |
 |---|---|
@@ -518,6 +528,60 @@ Gemini 版で補う。小次郎は髪で目が隠れる 3 枚があり、瞬き�
 **規則:** 入力の探索順に古い複製があると、番号のずれは検査をすり抜ける。取り込み時に、台本の `title` の話数・視点・行数・先頭 id
 を計画（`eve.plan.json`）と突き合わせ、一致しなければ止める。全話の行 id の集合に重複がないことも見る（4.2 の A）。
 
+### 3.10 全話の作り直し（2026-11-10 夜〜11-11）で分かったこと
+
+3.9 の一括実行のあと、全 30 話を `readings` の段からやり直した（11-10 19:59 〜 11-11 13:27）。きっかけは、
+結果ファイルと最終台本を集計して見つかった問題だった（`eve-burst-plan.md` §8）。**3.9 までの数字は「最初の一括実行」のもの**で、
+いまの全話はこの作り直しの版である。
+
+**何が起きたか、どう直したか。**
+
+| 問題 | 分かったこと | 直し |
+|---|---|---|
+| **新しい機能が、古い道具で黙って無視されていた** | `episode_run.py` が既定で使う CLI が 11-06 のビルドのままで、`voice.styles`（感情別の参照）を知らなかった。エラーは出ず、全行が基本の参照 1 本で合成された（第 2 話では合成 220 行のうち 130 行が、新しい CLI では別の参照になる）。**3.3 で「全話は B1 で回す」と決めたのに、最初の一括実行も、私が 11-10 に回し直した 14 話も、B1 ではなかった** | release 版を作り直して全話の合成からやり直した。以後、既定は release 版（debug 版より新しいときだけ）で、**CLI が台本まわりのソースより古ければ止まる** |
+| **画面の機能が全話で 0 回しか使われていなかった** | 最終台本の 14 621 行に、ムービー、小窓、2 ショット（`slot` 1・3）、フェード、立ち絵を隠す場面が 1 つも無かった。機能は `anime.build` に入っていたが、変換器が台本に書いていなかった。**検査はエラー 0 で通った**（使われていない機能は検査に出ない） | 変換器に `--screen` を足し、作り済みの話へは `screen_fields.py` が行 id で写す。作り直した 30 話の結果は、ムービー 25 か所のうち 21、フェード 236 場面、立ち絵を出さない場面 502、立ち位置 76 行、小窓 76 か所 |
+| 数字＋助数詞の誤読が最後まで残る | 残った 32 行のうち 22 行がこの型。検品は「二人」と漢字で指すので、本文の「２人」にルビを書けていなかった | 数字＋助数詞（人数、日数、時刻、個数、日付の月）の読みを、**合成の前に**決め打ちする規則を `tts_readings.py apply` に入れた。作り直し後の誤読の残りは 4 行 |
+| 感情ラベルの要確認が溜まる | 結果ファイルに 104 行 | 読み直し、28 行を直した（専用の参照がある「呆れ」にした相づち系が 23 行ほか）。残りは妥当と判断 |
+| 無音の警告が、効果音やムービーの音を数えていなかった | 効果音が鳴っている間も「声のない区間」と数えていた | `anime.check` は、効果音とムービーの音が鳴っている間を無音に数えない。警告は 142 件 → 66 件 |
+| **記号だけの行が、ほぼ無音のまま合成される** | 感嘆符だけ、三点リーダーだけの行が合成に回り、0.5 秒ほどの音声と 0.25〜0.5 秒の字幕になる。全 30 話で 15 行、10 話 | エンジン側で、録音が無く言う言葉も無い行は声を付けず字幕だけにした（最低 0.8 秒、`is_spoken`）。**この 10 話は書き出し直していない**（約 2 時間かかり差が小さいと、利用者が判断） |
+| **完成扱いの第 1 話が、計画の第 1 話ではなかった** | `ep01_v8.mp4` は小次郎編の冒頭を削らず 30 分にした手作りの試作で、第 2 話と中身が重なる。計画の第 1 話（まりなの 12月2日、476 行）は一度も作られていなかった | 計画どおりの第 1 話を `ep01_plan/` で作る。試作は別物として残す |
+| 公開リポジトリに作品の文が入りかけた | 公開のリポジトリに、未プッシュの 27 コミットがあり、そのうち追跡ファイルに参照録音の書き起こし 54 行と、文書の台詞表があった（origin にはまだ無かった） | 追跡ファイルと未プッシュの全コミットから作品の文を除いた。検査 `check_no_game_text.py`（プッシュ前に `--range` で全コミットを見る）を作り、履歴を洗った枝 `feat/comfort-clean` で作業する。洗う前の枝は、プッシュしない |
+
+**作り直しの結果（30 話）。** 全話 `ok`、エラー 0、合計 15.4 時間（第 30 話はエンディングのムービー 7 分半が入って 73.4 分、ほかは
+27〜31 分）。警告は 66 件（録音の声が小さい 37、字幕が短い 21、無音 5、字幕が速い 3）、誤読の残りは 4 行。
+
+**規則。**
+
+1. **道具の版を、始める前に確かめる。** 新しい指定を古い道具が黙って無視すると、エラーが出ないまま全話が違う声になる。
+   道具がソースより古ければ始めない。
+2. **「使われているか」を数えて結果に出す。** 検査は、置いたものの誤りしか見ない。機能の使用数（ムービー、フェード、
+   立ち位置、小窓、立ち絵を隠す場面）を、話ごとの結果に載せて、0 のままの機能を見つける。
+3. **完成の定義を、計画と突き合わせる。** 「第 1 話が完成」と数える前に、計画の第 1 話と同じ中身かを見る。
+4. **作り直しは、差の大きさで決める。** 記号だけの行（15 行）のように、直した効果が小さく書き出しが重い（10 話で約 2 時間）ものは、
+   既に書き出した話は直さず、次に作る話から効かせる。
+5. **作品の文は、機械で検査して公開から守る。** 「リポジトリに入れない」と決めるだけでは、道具の試験データや文書の表に
+   混ざる。追跡ファイルと、プッシュする範囲の全コミットを検査する道具を、プッシュの前に必ず通す。
+6. **合成は 2 本まで同時に回せる。** 1 本あたりの VRAM は約 5.3 GB（16 GB で 2 本まで）。書き出しは 1 本で CPU を使い切るので、
+   並べても速くならない。
+7. **確認用の動画を自動で作る。** 各話の頭と終わり 40 秒ずつをつないだ動画（30 話で 40 分）を、全話の作り直しの終わりに自動で作る。
+   人が通して観る入口になる。
+
+**長い作業を回すときの運用（2026-11-10 の回し直しで得たこと）。**
+
+- **前の版の合成を種にする。** `episode_run.py --seed-cache <旧作業フォルダ>/tts` は、旧版の保存を新しい作業フォルダへ写してから始める。
+  保存の鍵は文・声・指示などのハッシュなので、同じ行は合成し直さず、変わった行（声の参照が変わった行を含む）だけが合成される。
+  第 24 話は新規で 42 分、種を使った第 25〜29 話は 18〜24 分、8 話の回し直しは 1 話 18〜24 分だった。
+- **旧版は消さず、名前を変えて退避する。** 作業フォルダの名前を `epNN_shifted` などに変え、新しい作業フォルダを作る。仕上がりの
+  mp4 の置き場（`mp4_final`）も、旧版を退避用の下位フォルダへ移してから新版を置く。退避は、3.9 の回し直しで約 30 GB、全話の作り直しで約 58 GB になった。
+- **作業フォルダが別のドライブにあると、相対パスが作れない。** `episode_run.py` は `os.path.relpath` を使うので、別のドライブの
+  作業フォルダは `E:` 側からのジャンクションで見せる。作業用のドライブ（F:）は 2026-11-12 に取り外され、`ep03`〜`ep30` は
+  E: の実フォルダになった。新しい作業は G:、消えてよい一時ファイルは R:（RAM ディスク）に置く。
+- **長いバックグラウンド実行の見守り。** 1 つのコマンドで始めて、その場で終わる起動用のシェルの完了通知は、作業の完了ではない。
+  作業は `nohup` でログに書かせ、ログを監視する。監視は 30 分で切れるので、話の終わりごとに張り直す。
+- **報告は、結果ファイルから機械で作る。** 話ごとの報告に「口の差分の無い立ち絵: なし」とあったが、結果ファイルの
+  `spritesWithoutMouth` には毎話 0〜12 枚が並んでいた。手順書の「既知の欠け」の一覧が実際より短く、照合が人の目に任されていたため。
+  既知と新規を機械で分け、新規があれば止める。
+
 ## 4. 未解決の課題と対策
 
 ### 4.1 完成時点の状態（2026-11-10）
@@ -557,7 +621,7 @@ Gemini 版で補う。小次郎は髪で目が隠れる 3 枚があり、瞬き�
 
 1. 聴いて切り分ける（残った 28 行を試聴）。実際の誤りなら 2、認識器の側なら 3。
 2. 数字と助数詞は、変換時または脚色時に `reading` へ最初から書く規則表にする（実録動画では、数字と単位・箇条の番号を
-   最初から仮名にして、誤読判定を 7 → 1 → 0 行にできた: [photo-video-knowhow.md](photo-video-knowhow.md) 2.4）。
+   最初から仮名にして、誤読判定を 7 → 1 → 0 行にできた: [photo-video.md](photo-video.md) 2.4）。
 3. 認識器の期待読み（pyopenjtalk-plus）が助数詞の音便を扱えないなら、期待読みの側に上書き表（`overrides.json`）を足す。
 4. 1 行だけ直すときは `script.synthesize` の `ids` と `force`。
 
@@ -703,6 +767,25 @@ PS2 版のサンプルの画面を観てから決める。
 後の話が前提にしていないか、感情別の参照の自然さ、は自動では測れない。
 **対策:** A を直したあとに、話の継ぎ目だけを順に観る（各話の最初と最後の 1〜2 分）。次に C の抜き聴き。
 
+### 4.4 課題 A〜Q のその後（2026-11-13）
+
+4.2 を書いた時点（2026-11-10 昼）から、`eve-burst-plan.md` §8 に書かれた作り直しまでの状態。記録が見つからないものは
+「変化の記録なし」とした。
+
+| 課題 | その後 |
+|---|---|
+| A 取り込んだ台本が最終版でなかった | 解決済みのまま。`episode_run.py` は、入力の台本の SHA-256 と行数を結果に残し、同じ行 id が 2 回ある台本は断る |
+| B 数字＋助数詞の誤読 | 大半が解決。合成の前に読みを決め打ちする規則で、残り 32 行のうち 22 行がこの型だった。作り直し後の残りは 4 行 |
+| C 声の自然さ（訛り・抑揚・棒読み） | 聴き取りは利用者待ち。B1 は 3.10 の作り直しで初めて全話に効いた |
+| D 感情ラベルの手直し | 済。104 行を読み直し、28 行を直した（残りは妥当と判断） |
+| E 声のない長い区間 | 一部済。`anime.check` は効果音とムービーの音が鳴っている間を無音に数えない。第 30 話はエンディングのムービーで 73 分になった |
+| F 録音の音量の外れ | 補正の上限は変えていない。+12 dB まで上げた後も 7〜12 LU 小さいのは、もともとささやきや遠い声の行 |
+| G 字幕の長さと速さ | 記号だけの行は、字幕のみ（最低 0.8 秒）にした。ほかは変化の記録なし |
+| H 瞬き、I 口の差分のない立ち絵 | 見送り（2026-11-11、利用者の判断）。口の差分が無い立ち絵 37 種（606 行）のうち 7 人は口の開いた絵が元データに無く、切り貼りでは作れない。再開する時は方法を先に決める |
+| J 容量、K 旧順路、L リニューアル版の素材、M、O、P | 変化の記録なし |
+| N 読みの道具が 2 本ある | 済。1 本にした。汎用の道具とタイトル固有の道具の分離は未 |
+| Q 通し視聴 | 道具は済（各話の頭と終わりをつないだ確認用の動画）。人の目は未 |
+
 ### 4.3 次にやること（順）
 
 1. （済）台本の取り違え。第 2〜30 話の入力は最終の `adapted/` と一致。取り込みの検査も入れ済み（4.2 の A）。
@@ -749,7 +832,7 @@ PS2 版のサンプルの画面を観てから決める。
 ### 小説に固有の、まだ無いもの
 
 - **小説 → 台本の変換（話者推定、地の文のナレーション化、ト書き抽出、場面分割）。** 未着手で、LLM の仕事とされている
-  （[novel-to-anime.md](novel-to-anime.md) §1.1、§5）。台本を書き込むコマンド群（`script.*` の書き込み側）も未実装で、
+  （[novel-to-anime.md](../novel-to-anime.md) §1.1、§5）。台本を書き込むコマンド群（`script.*` の書き込み側）も未実装で、
   現状は JSON を直接書く。
 - **ルビの付いた長文の読み。** ゲームの文では、合成した行の約 11 % に誤読があり、音読みの熟語が 6 割強だった（3.3）。
   漢字の多い小説では同程度かそれ以上と**推定**するが、小説では測っていない。
@@ -757,17 +840,18 @@ PS2 版のサンプルの画面を観てから決める。
 
 ## 参照した文書
 
-- [photo-video-knowhow.md](photo-video-knowhow.md)（同じ仕組みで作った、写真とナレーションの実録動画の記録）
+- [photo-video.md](photo-video.md)（同じ仕組みで作った、写真とナレーションの実録動画の記録）
 - [eve-burst-tts-quality.md](eve-burst-tts-quality.md)（TTS の読み・イントネーション・棒読みの測定と対策、感情別の参照、Style-Bert-VITS2 の試作）
+- [eve-burst-plan.md](eve-burst-plan.md) §8（全 30 話の完成後の課題と対策、全話の作り直しの結果）
 - [eve-burst-episode-run.md](eve-burst-episode-run.md)（1 話を一括で回す手順書）
-- [novel-to-anime.md](novel-to-anime.md)（工程、優先度、自動化の現状）
-- [script.md](script.md)（台本の形式、`script.*` / `anime.*` / `lipsync.*`、口パク、組み立て、検査）
-- [text-to-speech.md](text-to-speech.md)、[tools/qwen3-tts/README.md](../tools/qwen3-tts/README.md)（合成・クローン・声の設計・プロトコル）
+- [novel-to-anime.md](../novel-to-anime.md)（工程、優先度、自動化の現状）
+- [script.md](../script.md)（台本の形式、`script.*` / `anime.*` / `lipsync.*`、口パク、組み立て、検査）
+- [text-to-speech.md](../text-to-speech.md)、[tools/qwen3-tts/README.md](../../tools/qwen3-tts/README.md)（合成・クローン・声の設計・プロトコル）
 - [eve-burst-convert.md](eve-burst-convert.md)（変換器、順路の方針、ザッピング、話数・脚色）
 - [eve-burst-assets.md](eve-burst-assets.md)（素材の対応、立ち絵の差分の規約、切り貼り、主人公の立ち絵）
 - [eve-burst-voices.md](eve-burst-voices.md)（声の棚卸し、参照クリップの選定、エキストラの声）
 - [eve-burst-plan.md](eve-burst-plan.md)（課題、決定、男性の声の検討）
-- [game-import.md](game-import.md)、[transcripts.md](transcripts.md)（汎用のゲーム台本変換、Whisper の文字起こし）
+- [game-import.md](../game-import.md)、[transcripts.md](../transcripts.md)（汎用のゲーム台本変換、Whisper の文字起こし）
 - セッションの引き継ぎメモ（リポジトリの外の共有ノートフォルダ）: `task-A-when-requires-episodes.md`、`task-B-script-fields.md`、
   `task-C-sprite-variants.md`、`task-D-ep01-adaptation.md`、`task-E-extras-voices.md`、`task-days-policy.md`、
   `task-mouth-cutouts.md`、`task-sfx-onomatopoeia.md`、`task-sprites-antigravity.md`、`commit-quality-gates.md`、

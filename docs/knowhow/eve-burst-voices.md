@@ -4,8 +4,8 @@ Personal technical study notes for the extracted data of the PS2 game *EVE burst
 (the user's own extraction; **nothing of the game is in this repository** and none of it may be
 published). This page records how many dialogue lines the game has against how many have a
 recorded voice, which characters can be cloned from the game's own clips, and how the reference
-clips were chosen by [`tools/eve_burst/voice_refs.py`](../tools/eve_burst/voice_refs.py). The
-pipeline it feeds is [script.md](script.md) + [text-to-speech.md](text-to-speech.md): a script
+clips were chosen by [`tools/eve_burst/voice_refs.py`](../../tools/eve_burst/voice_refs.py). The
+pipeline it feeds is [script.md](../script.md) + [text-to-speech.md](../text-to-speech.md): a script
 character's `voice` is `{"refAudio", "refText"}` (cloning) or `{"speaker", "instruct"}` (preset),
 and `script.synthesize` speaks every line that has no `voiceFile`.
 
@@ -302,7 +302,7 @@ real-data tests when the data folder is absent (set `EVE_BURST_DATA` for another
 
 The converter numbers unnamed speakers per script (`n001`, `m-n003`, ...), so the same 守衛 has
 another id in every episode and a voice set by id would change from episode to episode.
-[`tools/eve_burst/extras_voices.py`](../tools/eve_burst/extras_voices.py) keys the extras by their
+[`tools/eve_burst/extras_voices.py`](../../tools/eve_burst/extras_voices.py) keys the extras by their
 **display name** instead: name -> voice class -> one designed reference, the same in every script.
 Standard library only (the pitch check uses `wave` + `array`); the table and the voices live
 outside the repository, under `eve_out/voices/`.

@@ -3,7 +3,7 @@
 個人の技術検証のメモ（利用者本人の解析ダンプが対象。**作品のテキストや音声はこのリポジトリに入れない**、公開しない）。
 脚色済みの台本 1 話分から、声（感情別の参照による B1 合成）・立ち絵・効果音・読みの検品までを通して mp4 を作る。
 Sonnet のセッションがこれを読んで、第 2 話以降を 1 話ずつ順に回すための手順書。背景は
-[eve-burst-tts-quality.md](eve-burst-tts-quality.md) §10〜11、台本の形式は [script.md](script.md)。
+[eve-burst-tts-quality.md](eve-burst-tts-quality.md) §10〜11、台本の形式は [script.md](../script.md)。
 
 ## 1. 前提（毎回、始める前に確かめる）
 
@@ -115,7 +115,7 @@ python episode_run.py --episode 3                 # 本番。E:/filmcraft_JPN/ev
 2. **口の差分がない立ち絵が、既知の欠けの一覧にない**。既知の欠け（決定済みで、そのままにする）: 瞬きは全表情、
    小次郎（`koj*`）とまりな（`mar*`）の全表情、茜の 1 枚絵 `aka05ad`・`aka07ad`、第 2 話で出た `nik02ad`・`pur00dd`
    （同じ姿勢の別表情が無く、切り貼りで作れない）。それ以外が `spritesWithoutMouth` に出たら、差分画像の作成
-   （`mouth_cutouts.py`、`docs/eve-burst-assets.md`）を Opus に回す。動画はそのままでも作れる（口が動かないだけ）ので、
+   （`mouth_cutouts.py`、`docs/knowhow/eve-burst-assets.md`）を Opus に回す。動画はそのままでも作れる（口が動かないだけ）ので、
    次の話に進んでよい。
 3. **声のないキャラ**（`voices` 段で `extras_voices.py` が役名を知らないと言った、`checkWarnings` に「no voice」）。
 4. **道具の想定外の失敗**（`episode_run: ...` で終わった、`ok: false`、Python の Traceback、CLI の exit が 0 以外）。

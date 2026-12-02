@@ -2,15 +2,15 @@
 
 `tools/eve_burst/eve_to_script.py` reads the decoded scenarios of the PS2 game *EVE burst error PLUS*
 (the `01_シナリオ/*/*.json` files of the user's own study dump; see its `このフォルダについて.txt`) and
-writes a FilmCraft [script](script.md) for one **playthrough**. It is the game-specific sibling of
-[game2script](game-import.md): that one applies text rules to a scenario that is already text, this
+writes a FilmCraft [script](../script.md) for one **playthrough**. It is the game-specific sibling of
+[game2script](../game-import.md): that one applies text rules to a scenario that is already text, this
 one runs the game's own instruction set (flags, branches, menus, scenario moves), because the game
 is a branching adventure and a video needs one path through it.
 
 It is for personal technical study of material you own. Nothing from the dump is ever copied into
 the repository, written to, or published; the converter only reads it. The pictures, sounds and
 voices are other people's work: do not publish what you make from them (see
-[game-import.md](game-import.md#rights)).
+[game-import.md](../game-import.md#rights)).
 
 ## Running it
 
@@ -25,7 +25,7 @@ plays the other side alongside, see below; `--policy explore` takes about three)
 that holds `01_シナリオ`, `02_画像` and `03_音声`. Paths inside the script are relative to the script
 file, so write it somewhere on the same drive as the dump (on another drive they come out absolute).
 Then check and build it as usual: `script.validate`, `script.pickVoices`, `anime.run`
-([script.md](script.md)).
+([script.md](../script.md)).
 
 | Option | Meaning |
 |---|---|
@@ -199,7 +199,7 @@ A selection that matches nothing is noted in the report and the policy takes ove
 
 Without `--screen` a script has one background a scene and the speaker's sprite in the centre.
 With it the converter also writes what else the game shows, in the fields of
-[script.md](script.md) ("Movies, sub CGs, two-shots and fades"):
+[script.md](../script.md) ("Movies, sub CGs, two-shots and fades"):
 
 - **Movies.** An event movie (`0x8008`, `scene01`…`scene10`) or a day movie (`0x8046`, `1202`…`1209`)
   is a direction line with `video`, placed before the next line (so a day movie opens the first

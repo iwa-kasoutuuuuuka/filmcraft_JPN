@@ -140,7 +140,7 @@ the mouth region out of the result and paste it onto the original in an image ed
 Many expressions of one costume are drawn on the same body and differ only around the eyes and the
 mouth (`aka00ad`..`aka04ad`, `aka06ad`). For those the variants can be made mechanically, without an
 image model, by pasting the mouth rectangle of one expression onto another:
-[`tools/eve_burst/mouth_cutouts.py`](../tools/eve_burst/mouth_cutouts.py).
+[`tools/eve_burst/mouth_cutouts.py`](../../tools/eve_burst/mouth_cutouts.py).
 
 ```bash
 python tools/eve_burst/mouth_cutouts.py --root "E:/filmcraft_JPN/PS2_EVE_Bursterror解析データ" \
@@ -192,6 +192,57 @@ background), build with `spriteAlign: "bottom"` and `spriteScale: 241` (1080 / 4
 640x448 background with bars at the sides, or `backgroundFit: "fill"` and `spriteScale: 300`
 (1920 / 640) to fill the 16:9 frame and cut 44 source pixels from the top and bottom of the
 background (the sprite then stands about 130 px higher on it than in the game).
+
+### 画像生成で口・目だけ作り、元の絵に貼り込む(第2版、2026-11-17)
+
+切り貼りで作れない差分(第2版の台本で立ち絵 81 枚・191 ファイル = 母音 110 + 瞬き 81。`eve_out_v2/assets/missing_summary.md`)を、
+画像生成(Gemini。利用者のアカウントで、手作業またはブラウザ操作)で**顔の部分だけ**描かせ、**口(または目)の枠の中だけ**を元の絵に貼り込んで作る。
+道具は [`tools/eve_burst/paste_patches.py`](../../tools/eve_burst/paste_patches.py)(`prepare` / `paste`、試験 `tests/test_paste_patches.py` 11 件)、
+作業場所は `E:/filmcraft_JPN/eve_out_v2/gen_work/`(手順はその `README.md`)、出力は `eve_out_v2/sprites_gen/`。どちらもリポジトリの外。
+元の立ち絵を外部のツールに渡すので、使う前にツールの規約を確かめ、個人の視聴・研究の範囲にとどめる。
+
+**前作の失敗(絵全体を生成)。** 立ち絵全体を渡して「口だけ変える」と頼むと、1024×1024・白背景で返り、位置・線・塗りも少しずつ描き直された
+(上の "Instruction for the image model"、[text-to-video-details.md](text-to-video-details.md))。重ねると口以外に二重線が出るので、前作では使わなかった【実測】。
+
+**今回の方法。**
+1. `prepare`: 台本で出る行数の多い順に並べ(`gen_work/priority.tsv`)、肌色の顔の中の線から口(赤)と目(青)の枠を推定する(`rects_preview.png`、全体は `_rects_review.png`)。
+   推定が外れた 8 枚は手で直した(`rects.json` の `"edited": true`)。顔を **3 倍に拡大して白地に切り出した `face.png`** と、指示文 `prompt.txt` を作る。
+2. 指示文は【共通】(同じ人物・絵柄・線・塗り・大きさ、縦横比と構図を変えない、指定した部分以外を描き直さない、描き足さない、1 枚だけ返す)と、
+   1 枚ごとの依頼(「あ」〜「お」の口、または軽く閉じた目)。**1 枚ずつ別の依頼**にし、結果を `out/a.png … blink.png` に置く。
+3. `paste`: 結果は大きさも余白もまちまちで返る(`face.png` の約 200 px 幅に対して約 2,000〜2,500 px 四方、17 通り【実測】)。
+   枠の外の部分で `face.png` との相関をとり、倍率と位置を粗く探してから詰める。一致度(`score`)が 0.8 未満、または枠を覆っていなければ失敗にする。
+   色をチャンネルごとに合わせ(上限あり)、元の解像度に戻して、**口・目の枠の中だけ**を貼る。枠の外は 1 画素も変えない(毎回検査し、`changedOutsideRects` に記録。全件 0【実測】)。透明度は変えない。
+
+**貼り込みの改良。** 枠の中を全部貼ると、生成側が肌を少し柔らかく・別の色調で描き直しているため、**枠が四角く浮いて見えた**【実測】。
+そこで、元の絵と一定以上(既定 18)違う画素(線・口の中・まぶた)だけを、2 画素広げてぼかした重みで貼り、さらに枠の縁 2 画素の帯で元との色の差の中央値をとって合わせる
+(`change_mask`、`ring_offset`。`--diff-threshold 0` で以前の矩形全体に戻る)。試験 `test_only_changed_pixels_are_pasted` が、
+枠の隅の肌が元のままであること、以前の方式では隅が変わることを確かめる。
+
+**実測(`sprites_gen/paste_report.json`、2026-11-17 10:06 時点)。**
+
+| 項目 | 値 |
+|---|---|
+| 処理した立ち絵 | 27 枚、結果 54 件(`out/` の画像 54) |
+| できたファイル | 24 枚・51 ファイル(第1・2話分の上位から、ほかの行数上位の絵も一部) |
+| 一致度(成功分) | 0.80〜0.998。絵ごとの最低値は 24 枚中 19 枚が 0.92 以上、低いのは kyo00ad 0.91・pur02cd 0.919・sir00ad 0.87・may00ad 0.82・yay00bd 0.80 |
+| 失敗 | 瞬き 3 件(茜の 2 枚 0.73・0.78、真弥子の 1 枚 0.76)。yay00bd(弥生)の瞬きは 0.80 で閾値すれすれ |
+| 1 ファイルの所要 | 約 2 分(生成・保存・貼り込み) |
+
+失敗の原因は、**原画が低解像度のドット絵で、生成が線や形を清書してしまう**ため、位置合わせが合わないこと【推測: 失敗した絵の見た目から】。
+頼み直しの指示文には「原画はドット絵の低解像度。線や形をきれいに描き直さない。眼鏡・髪・輪郭の線は元のピクセルの形のまま」を足した(`gen_work/<名前>/prompt.txt` の追加の注意)。
+
+**起きた問題と対処。**
+
+| 起きたこと | 対処 |
+|---|---|
+| 顔を 4 つ並べた絵が返る | 指示文に「顔は 1 つだけ。並べない」の一文を足して解消 |
+| ダウンロードが約 1 割失敗する、別の依頼の絵と取り違える | 保存した絵を目で確かめてから `out/` に置く。取り違えは一致度で落ちることが多いが、同じ人物の別の口は通るので目視が要る |
+| 片目だけ閉じたウインク風の瞬き | 貼り込みは成功してしまう(一致度では分からない)。確認用の画像で見て頼み直す |
+| 約 90 分で利用上限に達する | 上限が戻るまで待つ。第1・2話の分(20 枚・55 ファイル)から順に作る |
+
+**人の採否。** 動画に使うのは目で見て良かったものだけ。`sprites_gen/gallery.html` に、立ち絵ごとの成功した種類・失敗した種類・最低一致度と、
+確認用の画像 `_check/<名前>.png`(左が貼り込んだ結果、右が元の絵を薄くして変わった画素を赤、貼った枠を青)を並べてある。
+採用した分だけを `sprite_variants.py --variants` で台本に入れる【未確認: 採否はまだ】。前髪で目が隠れる絵(koj00ad・koj00bd)とサングラスの gul00ad は瞬きを作らない。
 
 ## Audio
 
@@ -266,11 +317,11 @@ Gaps worth knowing (not asset-resolution failures):
 
 In their own route the game never draws the player character, so a script converted from that
 route alone can have `koj` (小次郎編) or `mar` (まりな編) with no `expressions`, and a speaker with
-no picture is not shown (the rule is in [script.md](script.md): the line's `expression`, else
+no picture is not shown (the rule is in [script.md](../script.md): the line's `expression`, else
 `defaultExpression`, else `normal`, else the first by name). The data has their sprites all the
 same: `02_画像/立ち絵/koj_天城小次郎/koj00ad.png`, `koj00bd`, `koj01ad`, `koj01bd` (and mar's in
 `mar_法条まりな/`).
-[`tools/eve_burst/protagonist_sprites.py`](../tools/eve_burst/protagonist_sprites.py) gives each
+[`tools/eve_burst/protagonist_sprites.py`](../../tools/eve_burst/protagonist_sprites.py) gives each
 protagonist of a script (a scene `pov` in `--who`, default `koj,mar`) that has no expressions
 every sprite of theirs, named as the converter names them (`koj00ad` -> `00ad`, resolved with
 `assets.py`), and `defaultExpression` (`00ad`, else the first of outfit `a`, else the first). Lines

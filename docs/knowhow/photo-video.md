@@ -5,7 +5,7 @@
 （第8回 東北モトコンポミーティング）。作品の写真・音声はリポジトリに入れない。道具一式は作業フォルダ
 `E:/filmcraft_JPN/TMT08/tools/` にある（リポジトリの外）。
 
-ゲームのシナリオから 2D アニメを作る話は [text-to-video-knowhow.md](text-to-video-knowhow.md)。この文書はその仕組み
+ゲームのシナリオから 2D アニメを作る話は [text-to-video-details.md](text-to-video-details.md)。この文書はその仕組み
 （`fcscript` の台本、`script.synthesize`、`anime.build`）を、立ち絵の無い実録動画に流用した結果をまとめる。
 
 ## 1. 全体像
@@ -163,6 +163,6 @@ FilmCraft 上で手で直した分は消える。** 直すのは常に storyboar
 
 ## 参照した文書
 
-- [text-to-video-knowhow.md](text-to-video-knowhow.md)（台本・合成・組み立ての仕組み全体）
+- [text-to-video-details.md](text-to-video-details.md)（台本・合成・組み立ての仕組み全体）
 - [eve-burst-tts-quality.md](eve-burst-tts-quality.md)（読みの検品、Style-Bert-VITS2 の導入と試作）
-- [text-to-speech.md](text-to-speech.md)（TTS の外部プロセスのプロトコル）
+- [text-to-speech.md](../text-to-speech.md)（TTS の外部プロセスのプロトコル）

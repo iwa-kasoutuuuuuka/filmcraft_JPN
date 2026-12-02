@@ -4,8 +4,8 @@
 （`E:/filmcraft_JPN/PS2_EVE_Bursterror解析データ`、リポジトリ外、読み取りのみ）。
 100% 個人の技術検証で、作ったものも元素材も公開しない。前提となる文書:
 [eve-burst-convert.md](eve-burst-convert.md)（変換器）、[eve-burst-assets.md](eve-burst-assets.md)（素材）、
-[eve-burst-voices.md](eve-burst-voices.md)（声）、[script.md](script.md)（台本と `anime.*`）、
-[text-to-speech.md](text-to-speech.md)（合成）。
+[eve-burst-voices.md](eve-burst-voices.md)（声）、[script.md](../script.md)（台本と `anime.*`）、
+[text-to-speech.md](../text-to-speech.md)（合成）。
 
 ## 0. ゴール
 
@@ -25,7 +25,7 @@
 | 口パク（開閉・母音）と瞬き | 済 | `script.lipsync` / `vowelImages` / `blink`。**画像は未作成**（§2-2） |
 | 台本 → シーケンス、検査、一括実行 | 済 | `anime.build` / `anime.check` / `anime.run`。fork が 12 行で通し確認（立ち絵 0 枚のまま） |
 
-未コミット: `tools/eve_burst/`、`docs/eve-burst-*.md` の 3 本（fork セッションの成果、本人が動作確認中に
+未コミット: `tools/eve_burst/`、`docs/knowhow/eve-burst-*.md` の 3 本（fork セッションの成果、本人が動作確認中に
 ターンを終えた）。分散作業はこれを前提にするので、**最初にコミットする**（§3 W0）。
 
 ## 2. 課題（確認済みのもの）
@@ -66,10 +66,10 @@ W0 コミット（fork の成果）
 
 | ID | 内容 | 触るもの | 完了条件 | 並列 | 前提 |
 |---|---|---|---|---|---|
-| **W0** | fork の未コミット分をコミット（`tools/eve_burst/`、`docs/eve-burst-*.md`） | — | `git status` が clean | — | 利用者の指示 |
-| **A** ✅ | `eve_to_script.py` に **`when`**（日付画面 `12xx` / 日付ムービーの出現で日を進め、`D02-0007` のように日＋通番で書く）と **`requires`**（両視点が合流する `ab01` / `c02` 以降は反対側の最後の場面）を出力。**`--episodes`** で日ごと（または行数上限）に台本を分割し、`route` と `title` を付けて複数ファイルに書く。2 ルートの台本を日単位で交互に差し込む `merge_routes.py`（`when` 順、`requires` を満たす順、`script.validate` で検査） | `tools/eve_burst/eve_to_script.py`、新規 `tools/eve_burst/merge_routes.py`、`tests/`、`docs/eve-burst-convert.md` | 小次郎編を話数に分けた台本群と、両編を交互にした順路が `script.validate` エラー 0 | ○ | W0 |
+| **W0** | fork の未コミット分をコミット（`tools/eve_burst/`、`docs/knowhow/eve-burst-*.md`） | — | `git status` が clean | — | 利用者の指示 |
+| **A** ✅ | `eve_to_script.py` に **`when`**（日付画面 `12xx` / 日付ムービーの出現で日を進め、`D02-0007` のように日＋通番で書く）と **`requires`**（両視点が合流する `ab01` / `c02` 以降は反対側の最後の場面）を出力。**`--episodes`** で日ごと（または行数上限）に台本を分割し、`route` と `title` を付けて複数ファイルに書く。2 ルートの台本を日単位で交互に差し込む `merge_routes.py`（`when` 順、`requires` を満たす順、`script.validate` で検査） | `tools/eve_burst/eve_to_script.py`、新規 `tools/eve_burst/merge_routes.py`、`tests/`、`docs/knowhow/eve-burst-convert.md` | 小次郎編を話数に分けた台本群と、両編を交互にした順路が `script.validate` エラー 0 | ○ | W0 |
 | **B** | `anime.build` の拡張: 台本の direction に **`video`**（イベント・日付ムービーを V1 に素材尺で置く。`--movies direction` を `video` 付きに）、**`subCg`**（V2 の上に小窓として元サイズで置く）、**2 ショット**（行に `slot` 1/3 → 立ち絵トラック追加、口・瞬きは話者側のみ）、**場面転換**（`transition: "fade"` で V1 に既定のフェード、`sceneGap` と両立）。`script.md` の format に項目追加、`anime.check` の `offline` 等はそのまま | `crates/project/src/script.rs`、`crates/engine/src/anime.rs`、`anime_tests.rs`、`docs/script.md` | テスト追加（動画クリップの尺、サブ CG の位置、2 人、フェード）、`cargo xtask ci` 緑 | ○ | W0（Rust 側は fork の既コミット分で足りる） |
-| **C** ✅ | **立ち絵差分の命名規約**（`<code><NN><outfit>d` に `_open` / `_a` `_i` `_u` `_e` `_o` / `_blink` を付けた PNG、同サイズ・同位置）と、それを台本の `expressions.<name>.openImage` / `vowelImages` / `blink` に流し込む `sprite_variants.py`（無いものは警告、あるものだけ書く）。2-10 の再確認: 立ち絵が出る `--start` 範囲で `anime.run` を通し、V2 に立ち絵が乗ることを `anime.check` と `render_frame` で確かめる | 新規 `tools/eve_burst/sprite_variants.py`、`tests/`、`docs/eve-burst-assets.md` に規約の節 | 仮の差分画像（元絵を複製した物でよい）で口と瞬きが V3/V4 に乗る通し結果 | ○ | W0 |
+| **C** ✅ | **立ち絵差分の命名規約**（`<code><NN><outfit>d` に `_open` / `_a` `_i` `_u` `_e` `_o` / `_blink` を付けた PNG、同サイズ・同位置）と、それを台本の `expressions.<name>.openImage` / `vowelImages` / `blink` に流し込む `sprite_variants.py`（無いものは警告、あるものだけ書く）。2-10 の再確認: 立ち絵が出る `--start` 範囲で `anime.run` を通し、V2 に立ち絵が乗ることを `anime.check` と `render_frame` で確かめる | 新規 `tools/eve_burst/sprite_variants.py`、`tests/`、`docs/knowhow/eve-burst-assets.md` に規約の節 | 仮の差分画像（元絵を複製した物でよい）で口と瞬きが V3/V4 に乗る通し結果 | ○ | W0 |
 | **G** | 口パク・瞬き画像の生成（利用者）。第 1 話に出る立ち絵（C の道具が一覧を出す）だけ先に、C の規約で保存 | ダンプ外の作業フォルダ | 第 1 話分の `_a`…`_o`、`_blink` | 利用者 | C の規約 |
 | **D** | **脚色**: `episode_plan.py` が作った各話の下書き（`eve_out/series/eve.epNN.fcscript.json`、目標と規則は `eve.plan.md`）を Opus が読み、目標の尺（24〜30 分、最終話 60 分前後）に圧縮する。録音のある行は削除のみ（`text` などを変えない。変えると録音と合わなくなる）。録音の無い行は筋に影響しない範囲で書き換え・統合してよく、その行と新しいブリッジ行には `generated: true`（決定 1）。順序は入れ替えない。2-11 のト書き（`direction` の `sfx` / `pauseAfter`）を補う | 台本ファイル（リポジトリ外） | `check_adaptation.py` と `script.validate` がエラー 0、行数・推定尺・削った場面の一覧を添えた台本 | ○（話数ごとに 1 セッション） | A |
 | **E** | **声**: 2-6 の聴き比べ（参照 3 本 × 20 行）、2-7 の方針決定、`apply_voices.py` → 第 1 話を `script.synthesize`（バックグラウンド、`ids` で分割可）。終わったら `anime.check` の `loudness` を見る | `voice_refs.json` の採用欄、合成出力（`<data dir>/tts/…`） | 第 1 話の未収録行が全部 WAV になり `failed` 0 | GPU 直列 | D（行が確定してから。先に 20 行の聴き比べだけは今できる） |
@@ -81,9 +81,9 @@ W0 コミット（fork の成果）
 - **モデル**: Opus。**同じチェックアウト**（`E:/Zfilmcraft_JPN`）を共有し、**担当ファイル以外は触らない、コミットしない、
   ブランチを変えない**。Rust を触るセッションは `CARGO_TARGET_DIR=target/agent-<name>` でビルドする（ビルドロックの衝突を避ける）。
 - 完了報告は「触ったファイル、追加したテスト、実行した検証コマンドとその結果、残した課題」。コミットは利用者が指示する。
-- **[AGENTS.md](../AGENTS.md) の規則はそのまま**: クラッシュしない（`unwrap` 禁止、入力は敵対的）、クリーンルーム、ピュア Rust、
+- **[AGENTS.md](../../AGENTS.md) の規則はそのまま**: クラッシュしない（`unwrap` 禁止、入力は敵対的）、クリーンルーム、ピュア Rust、
   時間は Tick。Python の道具は標準ライブラリのみ、ダンプは読み取り専用、素材はリポジトリに入れない。
-- 台本（D）の作業は**コードではなく内容**。セッションには台本ファイルと [script.md](script.md) の format と「行の `text` を変えない」
+- 台本（D）の作業は**コードではなく内容**。セッションには台本ファイルと [script.md](../script.md) の format と「行の `text` を変えない」
   規則だけ渡す。
 - GPU 作業（E）は常に 1 本。`script.synthesize` はキャッシュがあるので、途中で止めても次回は続きから。
 
@@ -123,10 +123,10 @@ W0 コミット（fork の成果）
 
 ## 6.1 全話展開の進め方（2026-11-09 決定）
 
-- **声の演技**: Qwen3-TTS に感情別の参照クリップを行ごとに渡す B1 で全話に展開する（`docs/eve-burst-tts-quality.md` §10）。
+- **声の演技**: Qwen3-TTS に感情別の参照クリップを行ごとに渡す B1 で全話に展開する（`docs/knowhow/eve-burst-tts-quality.md` §10）。
   Style-Bert-VITS2 は声の高さの幅が平たく、スタイル指定で滑舌が崩れたため見送り。茜のモデル学習は停止。
 - **第 1 話 v8** を Opus の TTS セッションが通し、その後 **1 話一括スクリプト `tools/eve_burst/episode_run.py` と手順書
-  `docs/eve-burst-episode-run.md`** を書く（第 2 話で動作確認）。
+  `docs/knowhow/eve-burst-episode-run.md`** を書く（第 2 話で動作確認）。
 - **第 2 話以降は Sonnet のセッション 1 本**が話数順にスクリプトを回し、話ごとに検査結果（エラー、誤読の残り、要確認の感情ラベル行、
   差分の無い立ち絵）を報告する。GPU は 1 台なので直列（合成の総量は約 14 時間）。
 - **Opus に回す例外**: 感情ラベルの手直し（詰問・皮肉など記号で判定できない行）、新しい登場人物の口パク差分の確認、道具の想定外の失敗。
@@ -175,7 +175,7 @@ Qwen3-TTS の追加学習は見送り。
 
 | # | 課題 | 実測 | 対策 |
 |---|---|---|---|
-| 8-1 | **公開リポジトリに作品のテキストを載せない** | origin は PUBLIC。未プッシュ 27 コミットに `tools/eve_burst/voice_refs.json`（ゲームの台詞 54 行の書き起こし）と `docs/eve-burst-voices.md` の台詞表 18 行がある。origin にはまだ無い | プッシュ前に、生成物である `voice_refs.json` を `eve_out/` に出す形に変え、文書の台詞表を削る。未プッシュの履歴からも消す（履歴の書き換えか、タイトル固有の道具を非公開リポジトリへ分離）。追跡ファイルに作品の台詞が無いことを見る検査を足す |
+| 8-1 | **公開リポジトリに作品のテキストを載せない** | origin は PUBLIC。未プッシュ 27 コミットに `tools/eve_burst/voice_refs.json`（ゲームの台詞 54 行の書き起こし）と `docs/knowhow/eve-burst-voices.md` の台詞表 18 行がある。origin にはまだ無い | プッシュ前に、生成物である `voice_refs.json` を `eve_out/` に出す形に変え、文書の台詞表を削る。未プッシュの履歴からも消す（履歴の書き換えか、タイトル固有の道具を非公開リポジトリへ分離）。追跡ファイルに作品の台詞が無いことを見る検査を足す |
 | 8-2 | **画面の機能が全話で使われていない** | 最終台本 14 621 行で `video` 0、`subCg` 0、2 ショット（`slot` 1/3）0、`transition: fade` 0、`hideCharacters` 0 | 変換器がムービー・サブ CG・スロット・イベント CG の場面・日替わりを台本に書くようにする。音声はキャッシュ済みなので、組み立てと書き出しだけやり直す |
 | 8-3 | **口パクは表情の 19 %、瞬きは 0** | 表情 1 323 件中、口の差分あり 251、瞬き 0。差分の無い立ち絵 37 種（`koj00ad` 24 話、`sir00ad` 17 話、`mar00ad` 15 話…） | 生成画像から口・目の矩形だけを元絵に貼る合成（位置ずれが起きない）。`04_動画/表情アニメ` の中間フレームが使えるかの確認。最後の手段は口の矩形の簡易変形 |
 | 8-4 | **読みの残りと演技ラベル** | 誤読の残り 32 行（一人・二人・三日・六日など数字＋助数詞が中心）、要確認の感情ラベル 137 行（相づちが中心） | 数字＋助数詞の読みを合成前に決め打ちする規則を `tts_readings.py` に足す。相づちは専用の参照を用意し、137 行は Opus がまとめて見直す |
