@@ -266,6 +266,58 @@ pub(crate) struct Manifest {
     pub(crate) version: u32,
     #[serde(default)]
     pub(crate) lines: BTreeMap<String, Entry>,
+    /// Takes a line had before it was spoken again (newest last, at most [`KEEP_TAKES`]), in
+    /// `takes/`: switching a voice back restores them instead of speaking the lines again.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) previous: BTreeMap<String, Vec<Entry>>,
+}
+
+/// Earlier takes kept per line.
+pub(crate) const KEEP_TAKES: usize = 4;
+const TAKES_DIR: &str = "takes";
+
+impl Manifest {
+    /// Move line `id`'s current take (if its file is there) into `takes/`, remembered under its
+    /// hash. Best effort: a take that cannot be moved is left to be overwritten, as before.
+    fn archive(&mut self, out: &Path, id: &str, stem: &str) {
+        let Some(e) = self.lines.get(id).cloned() else { return };
+        let from = out.join(&e.file);
+        if !from.is_file() {
+            return;
+        }
+        let name = format!("{TAKES_DIR}/{stem}.{}.wav", e.hash.chars().filter(char::is_ascii_alphanumeric).take(16).collect::<String>());
+        if std::fs::create_dir_all(out.join(TAKES_DIR)).is_err() || std::fs::rename(&from, out.join(&name)).is_err() {
+            return;
+        }
+        let kept = self.previous.entry(id.to_string()).or_default();
+        kept.retain(|k| k.hash != e.hash);
+        kept.push(Entry { file: name, ..e });
+        while kept.len() > KEEP_TAKES {
+            let old = kept.remove(0);
+            let _ = std::fs::remove_file(out.join(&old.file));
+        }
+    }
+
+    /// Bring back line `id`'s earlier take with one of `hashes` to `to` (the current take goes to
+    /// `takes/` in its place). Its seconds, or None when there is none to bring back.
+    fn restore(&mut self, out: &Path, id: &str, stem: &str, hashes: &[&str], to: &Path) -> Option<f64> {
+        let kept = self.previous.get(id)?;
+        let i = kept.iter().rposition(|k| hashes.contains(&k.hash.as_str()) && out.join(&k.file).is_file())?;
+        let take = kept.get(i)?.clone();
+        let tmp = out.join(format!("{TAKES_DIR}/{stem}.restoring.wav"));
+        std::fs::rename(out.join(&take.file), &tmp).ok()?;
+        self.archive(out, id, stem);
+        if std::fs::rename(&tmp, to).is_err() {
+            let _ = std::fs::rename(&tmp, out.join(&take.file));
+            return None;
+        }
+        if let Some(kept) = self.previous.get_mut(id) {
+            kept.retain(|k| k.hash != take.hash);
+        }
+        let file = to.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        self.lines.insert(id.to_string(), Entry { hash: hashes.first().map(|h| h.to_string()).unwrap_or_default(), file, seconds: take.seconds });
+        Some(take.seconds)
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -437,6 +489,16 @@ fn synthesize(s: &mut Session, p: &Value) -> Result<Value> {
             cached.push(json!({"id": line.id, "path": out.join(&e.file).to_string_lossy(), "seconds": e.seconds, "status": "cached"}));
             continue;
         }
+        // an earlier take of the same key (a voice switched back): no need to speak it again
+        if !force {
+            let stem = file_stem(&line.id, 0);
+            let hashes: Vec<&str> = std::iter::once(hash.as_str()).chain(legacy_hashes.iter().map(String::as_str)).collect();
+            if let Some(seconds) = manifest.restore(&out, &line.id, &stem, &hashes, &out_path) {
+                upgraded = true;
+                cached.push(json!({"id": line.id, "path": out_path.to_string_lossy(), "seconds": seconds, "status": "restored"}));
+                continue;
+            }
+        }
         todo.push((Line { id: line.id.clone(), text, voice, language: Some(language.clone()), out: out_path }, hash));
     }
 
@@ -451,6 +513,10 @@ fn synthesize(s: &mut Session, p: &Value) -> Result<Value> {
     let mut stopped: Option<EngineError> = None;
     for chunk in todo.chunks(SYNTH_CHUNK) {
         let lines: Vec<Line> = chunk.iter().map(|(l, _)| l.clone()).collect();
+        // the takes about to be replaced are kept, so the choice can be undone
+        for l in &lines {
+            manifest.archive(&out, &l.id, &file_stem(&l.id, 0));
+        }
         let outcome = match synth.synthesize(&lines, &mut |_, _| true) {
             Ok(o) => o,
             Err(e) => {
@@ -478,6 +544,7 @@ fn synthesize(s: &mut Session, p: &Value) -> Result<Value> {
         "manifest": out.join(MANIFEST).to_string_lossy(),
         "synthesized": spoken.len(),
         "cached": cached.len(),
+        "restored": cached.iter().filter(|c| c["status"] == "restored").count(),
         "recorded": recorded,
         "failed": failed,
         "lines": lines_out,
@@ -575,7 +642,7 @@ pub fn commands() -> Vec<CommandSpec> {
         query(
             "script.synthesize",
             "Synthesize Script Lines",
-            r#"{"path":str,"out":str?,"ids":[str]?,"force":bool?,"all":bool?,"language":str?,"model":str?,"device":str?,"python":str?,"script":str?}"#,
+            r#"{"path":str,"out":str?,"ids":[str]?,"force":bool?,"all":bool?,"language":str?,"model":str?,"device":str?,"python":str?,"script":str?,"seed":n?,"takes":n?}"#,
             synthesize,
         ),
         query("script.lipsync", "Lip Sync Script", r#"{"path":str,"out":str?,"three":bool?,"openDb":f?,"halfDb":f?,"minSeconds":f?}"#, script_lipsync),

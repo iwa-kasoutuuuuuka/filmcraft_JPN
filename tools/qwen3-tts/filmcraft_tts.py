@@ -17,6 +17,12 @@ Jobs come from a JSON Lines file (`--jobs`), one object per line:
      "refAudio": "C:/game/voice/marina_0007.wav", "refText": "その台詞の書き起こし",
      "language": "Japanese"}
 
+`seed` (an integer) makes a take repeatable. `takes` (1..8) makes that many takes of the line, with
+the seeds `seed`, `seed + 1`, ... (random ones without `seed`), keeps the one that looks least broken
+and reports them all (`"takes": [{"seed", "seconds", "score"}]`, `"seed"`: the one kept). "Broken" is
+judged without a model: a take far from the median length of the takes (a runaway loop, a line cut
+short) or with a long silence inside scores worse. Listen, or run a reading check, for the rest.
+
 `refAudio` + `refText` clone that voice (a few seconds of clean speech) with the Base model;
 `refText` left out uses the speaker embedding alone (`x_vector_only_mode`, lower quality). Without
 `refAudio`, `speaker` names one of the CustomVoice model's preset voices (Ono_Anna is the Japanese
@@ -43,6 +49,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import random
 import sys
 import time
 
@@ -62,6 +69,7 @@ LANGUAGE_DEFAULT = "Japanese"
 DEFAULT_SPEAKERS = {"japanese": "Ono_Anna", "english": "Ryan", "chinese": "Vivian", "korean": "Sohee"}
 MAX_TEXT_CHARS = 4000
 MAX_JOBS = 2000
+MAX_TAKES = 8
 
 
 def where(e: BaseException) -> str:
@@ -142,6 +150,12 @@ def check_job(j: dict, i: int, default_language: str) -> dict | None:
     ref_text = j.get("refText")
     if ref_text is not None and not isinstance(ref_text, str):
         return {"id": jid, "error": "`refText` must be a string"}
+    seed = j.get("seed")
+    if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**32):
+        return {"id": jid, "error": "`seed` must be an integer 0..2^32-1"}
+    takes = j.get("takes", 1)
+    if isinstance(takes, bool) or not isinstance(takes, int) or not 1 <= takes <= MAX_TAKES:
+        return {"id": jid, "error": f"`takes` must be an integer 1..{MAX_TAKES}"}
     for k in ("speaker", "instruct", "design"):
         if j.get(k) is not None and not isinstance(j[k], str):
             return {"id": jid, "error": f"`{k}` must be a string"}
@@ -152,8 +166,64 @@ def check_job(j: dict, i: int, default_language: str) -> dict | None:
     speaker = j.get("speaker")
     if ref is None and design is None and not speaker:
         speaker = DEFAULT_SPEAKERS.get(str(lang).lower(), "Ono_Anna")
-    j.update({"id": jid, "text": text, "out": out, "refAudio": ref, "refText": ref_text, "language": lang, "speaker": speaker, "instruct": j.get("instruct") or None, "design": design})
+    j.update({"id": jid, "text": text, "out": out, "refAudio": ref, "refText": ref_text, "language": lang, "speaker": speaker, "instruct": j.get("instruct") or None, "design": design, "seed": seed, "takes": takes})
     return None
+
+
+def set_seed(seed: int) -> None:
+    """Seed every random source the model may draw from."""
+    import random  # noqa: WPS433
+
+    random.seed(seed)
+    try:
+        import numpy as np  # noqa: WPS433
+
+        np.random.seed(seed % 2**32)
+    except ImportError:
+        pass
+    try:
+        import torch  # noqa: WPS433
+
+        torch.manual_seed(seed)
+        if torch.cuda.is_available():
+            torch.cuda.manual_seed_all(seed)
+    except ImportError:
+        pass
+
+
+def longest_silence(wav, sr: int, floor_db: float = -45.0, frame_s: float = 0.02) -> float:
+    """The longest run of frames under `floor_db` (relative to the take's peak), seconds, leading and
+    trailing silence left out."""
+    n = max(1, int(sr * frame_s))
+    vals = [abs(float(x)) for x in wav]
+    peak = max(vals, default=0.0)
+    if sr <= 0:
+        return 0.0
+    if peak <= 0.0:
+        return len(vals) / float(sr)  # all silent: as broken as a take can be
+    floor = peak * 10 ** (floor_db / 20.0)
+    loud = [max(vals[i:i + n], default=0.0) >= floor for i in range(0, len(vals), n)]
+    if True not in loud:
+        return len(vals) / float(sr)
+    first, last = loud.index(True), len(loud) - 1 - loud[::-1].index(True)
+    best = run = 0
+    for v in loud[first:last + 1]:
+        run = 0 if v else run + 1
+        best = max(best, run)
+    return best * frame_s
+
+
+def score_takes(takes: list[dict]) -> int:
+    """Index of the take to keep: lowest score = |log(length / median length)| + long-silence penalty.
+    Sets each take's "score"."""
+    import math  # noqa: WPS433
+
+    lens = sorted(t["seconds"] for t in takes)
+    med = lens[len(lens) // 2] if lens else 0.0
+    for t in takes:
+        ratio = t["seconds"] / med if med > 0 and t["seconds"] > 0 else 1e-3
+        t["score"] = round(abs(math.log(ratio)) + max(0.0, t["silence"] - 0.6), 4)
+    return min(range(len(takes)), key=lambda i: (takes[i]["score"], i))
 
 
 def load_model(model_id: str, device: str | None):
@@ -213,6 +283,21 @@ def list_speakers(custom_id: str, device: str | None) -> int:
     return 0
 
 
+def synth_once(models, prompts: dict, j: dict, key: tuple):
+    """One take of job `j`: (wavs, sample rate)."""
+    if j["refAudio"] is None and j["design"] is not None:
+        return models.get("design").generate_voice_design(text=j["text"], language=j["language"], instruct=j["design"])
+    if j["refAudio"] is None:
+        kwargs = {"text": j["text"], "language": j["language"], "speaker": j["speaker"]}
+        if j["instruct"]:
+            kwargs["instruct"] = j["instruct"]
+        return models.get("custom").generate_custom_voice(**kwargs)
+    model = models.get("base")
+    if key not in prompts:
+        prompts[key] = model.create_voice_clone_prompt(ref_audio=j["refAudio"], ref_text=j["refText"] or "", x_vector_only_mode=j["refText"] is None)
+    return model.generate_voice_clone(text=j["text"], language=j["language"], voice_clone_prompt=prompts[key])
+
+
 def run_jobs(jobs: list[dict], model_id: str, custom_id: str, device: str | None, default_language: str, design_id: str = DESIGN_MODEL_DEFAULT) -> int:
     import soundfile as sf  # noqa: WPS433
 
@@ -229,24 +314,28 @@ def run_jobs(jobs: list[dict], model_id: str, custom_id: str, device: str | None
         emit({"progress": 0.05 + 0.95 * i / total, "status": f"Synthesising {i + 1}/{len(jobs)}"})
         try:
             key = (j["refAudio"], j["refText"])
-            if j["refAudio"] is None and j["design"] is not None:
-                wavs, sr = models.get("design").generate_voice_design(text=j["text"], language=j["language"], instruct=j["design"])
-            elif j["refAudio"] is None:
-                kwargs = {"text": j["text"], "language": j["language"], "speaker": j["speaker"]}
-                if j["instruct"]:
-                    kwargs["instruct"] = j["instruct"]
-                wavs, sr = models.get("custom").generate_custom_voice(**kwargs)
+            made = []
+            for k in range(j["takes"]):
+                seed = (j["seed"] + k) % 2**32 if j["seed"] is not None else (random.getrandbits(31) if j["takes"] > 1 else None)
+                if seed is not None:
+                    set_seed(seed)
+                wavs, sr = synth_once(models, prompts, j, key)
+                made.append({"wav": wavs[0], "sr": sr, "seed": seed})
+            if len(made) > 1:
+                report = [{"seed": m["seed"], "seconds": len(m["wav"]) / float(m["sr"]), "silence": longest_silence(m["wav"], int(m["sr"]))} for m in made]
+                best = score_takes(report)
             else:
-                model = models.get("base")
-                if key not in prompts:
-                    prompts[key] = model.create_voice_clone_prompt(
-                        ref_audio=j["refAudio"], ref_text=j["refText"] or "", x_vector_only_mode=j["refText"] is None
-                    )
-                wavs, sr = model.generate_voice_clone(text=j["text"], language=j["language"], voice_clone_prompt=prompts[key])
+                report, best = None, 0
+            wavs, sr = [made[best]["wav"]], made[best]["sr"]
             wav = wavs[0]
             os.makedirs(os.path.dirname(os.path.abspath(j["out"])) or ".", exist_ok=True)
             sf.write(j["out"], wav, sr, subtype="PCM_16")
-            emit({"id": j["id"], "out": os.path.abspath(j["out"]), "sampleRate": int(sr), "seconds": len(wav) / float(sr), "ok": True})
+            done = {"id": j["id"], "out": os.path.abspath(j["out"]), "sampleRate": int(sr), "seconds": len(wav) / float(sr), "ok": True}
+            if made[best]["seed"] is not None:
+                done["seed"] = made[best]["seed"]
+            if report is not None:
+                done["takes"] = [{k: (round(v, 3) if isinstance(v, float) else v) for k, v in t.items()} for t in report]
+            emit(done)
             ok += 1
         except Exception as e:  # noqa: BLE001
             emit({"id": j["id"], "error": f"{type(e).__name__}: {e} (at {where(e)})"})
@@ -272,6 +361,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--design", help="describe a voice to make up (with --text, no --ref-audio); use the result as --ref-audio for the rest")
     ap.add_argument("--design-model", default=DESIGN_MODEL_DEFAULT, help=f"VoiceDesign model (default {DESIGN_MODEL_DEFAULT})")
     ap.add_argument("--device", help="cuda:0 / cpu (default: CUDA if available)")
+    ap.add_argument("--seed", type=int, help="seed of the first take (with --text)")
+    ap.add_argument("--takes", type=int, default=1, help=f"takes to make and choose from, 1..{MAX_TAKES} (with --text)")
     a = ap.parse_args(argv)
     # the host starts Python with -X utf8; this covers a script started by hand on a code-page console
     for stream in (sys.stdout, sys.stderr):
@@ -289,7 +380,7 @@ def main(argv: list[str] | None = None) -> int:
     elif a.text:
         if not a.out:
             ap.error("--text needs --out")
-        jobs = [{"id": "0", "text": a.text, "out": a.out, "refAudio": a.ref_audio, "refText": a.ref_text, "speaker": a.speaker, "instruct": a.instruct, "design": a.design}]
+        jobs = [{"id": "0", "text": a.text, "out": a.out, "refAudio": a.ref_audio, "refText": a.ref_text, "speaker": a.speaker, "instruct": a.instruct, "design": a.design, "seed": a.seed, "takes": a.takes}]
     else:
         ap.error("pass --probe, --jobs or --text")
         return 2

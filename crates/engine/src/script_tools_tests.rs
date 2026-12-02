@@ -508,3 +508,34 @@ fn a_labelled_line_is_spoken_from_the_voice_style_of_its_label() {
     assert_eq!((r["synthesized"].clone(), r["cached"].clone()), (json!(1), json!(2)), "{r}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn switching_a_voice_back_restores_the_earlier_takes() {
+    let (mut s, path, dir) = setup("takes");
+    let out = dir.join("tts");
+    let set_speaker = |sp: &str| {
+        let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        v["characters"]["kojiro"]["voice"] = json!({"speaker": sp});
+        std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    };
+    set_speaker("Ono_Anna");
+    let first = run(&mut s, "script.synthesize", json!({"path": path, "out": out}));
+    assert_eq!(first["synthesized"], json!(2), "{first}");
+    // another voice for kojiro: only his line is spoken again, the old take is kept
+    set_speaker("Other");
+    let second = run(&mut s, "script.synthesize", json!({"path": path, "out": out}));
+    assert_eq!((second["synthesized"].clone(), second["cached"].clone()), (json!(1), json!(1)), "{second}");
+    assert_eq!(std::fs::read_dir(out.join("takes")).unwrap().count(), 1);
+    // back to the first voice: restored, nothing spoken
+    set_speaker("Ono_Anna");
+    let third = run(&mut s, "script.synthesize", json!({"path": path, "out": out}));
+    assert_eq!(third["synthesized"], json!(0), "{third}");
+    let lines = third["lines"].as_array().unwrap();
+    assert!(lines.iter().any(|l| l["id"] == "a4" && l["status"] == "restored"), "{third}");
+    assert!(out.join("a4.wav").is_file());
+    // and the other voice's take is now the one kept
+    assert_eq!(std::fs::read_dir(out.join("takes")).unwrap().count(), 1);
+    let again = run(&mut s, "script.synthesize", json!({"path": path, "out": out}));
+    assert_eq!(again["synthesized"], json!(0), "{again}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
