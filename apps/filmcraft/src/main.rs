@@ -1,7 +1,8 @@
 //! FilmCraft desktop app.
 //!
 //! Usage: `filmcraft [--control <port>] [--demo|--empty] [--recover|--no-recover] [--data-dir <dir>]
-//! [project.fcproj | media files…]`
+//! [project.fcproj | media files…]`, or `filmcraft --smoke <media> […]` for the headless playback
+//! and export check (see `smoke.rs`; `cargo xtask smoke` runs it).
 //!
 //! Without a project, `--demo` or `--empty`, Settings ▸ General ▸ At Startup decides: Show Home
 //! (the demo project), Open Most Recent, or an empty project.
@@ -23,6 +24,7 @@ mod audio_in;
 mod control_server;
 #[cfg(target_os = "macos")]
 mod native_menu;
+mod smoke;
 mod window_raise;
 
 use chrono::TimeZone;
@@ -57,6 +59,13 @@ fn register_hardware_decoders() -> filmcraft_platform::Availability {
 }
 
 fn main() -> eframe::Result {
+    // `--smoke`: the headless playback / export check (src/smoke.rs), no window
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    if argv.first().is_some_and(|a| a == "--smoke") {
+        register_hardware_decoders();
+        let rest = argv.get(1..).unwrap_or_default();
+        std::process::exit(smoke::main(rest));
+    }
     app_nap::disable();
     let mut control_port: Option<u16> = std::env::var("FILMCRAFT_CONTROL_PORT").ok().and_then(|p| p.parse().ok());
     let mut files = Vec::new();

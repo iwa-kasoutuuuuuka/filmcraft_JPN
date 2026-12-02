@@ -64,3 +64,41 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: cargo xtask ci
         run: cargo xtask ci
+
+  # ROADMAP "Windows and Linux at runtime": the shipped desktop app, run headless on both OSes.
+  # `cargo xtask smoke` makes an H.264 + AAC fixture with ffmpeg, runs `filmcraft --smoke` on it
+  # (import, a sequence from the clip, three seconds of playback through the monitor's frame
+  # scheduler and the playback audio mix, an H.264 export) and checks the export with ffprobe.
+  # Runners have no sound card: the audio output falls back to a null sink, which is itself what
+  # this checks (a missing or failing audio device must never stop playback, #23).
+  smoke:
+    name: smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev ffmpeg
+      - name: Windows fixture generator
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: smoke
+      - name: cargo xtask smoke
+        run: cargo xtask smoke --seconds 3
+      - name: Smoke report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-report-${{ matrix.os }}
+          path: target/smoke/report.json
+          if-no-files-found: ignore
