@@ -57,6 +57,11 @@ fn register_hardware_decoders() -> filmcraft_platform::Availability {
 }
 
 fn main() -> eframe::Result {
+    // Started by an audio plug-in scan to describe one plug-in in a separate process (a plug-in
+    // that crashes or hangs then takes only this helper down): answer and exit.
+    if let Some(code) = filmcraft_platform::plugin_scan_helper() {
+        std::process::exit(code);
+    }
     app_nap::disable();
     let mut control_port: Option<u16> = std::env::var("FILMCRAFT_CONTROL_PORT").ok().and_then(|p| p.parse().ok());
     let mut files = Vec::new();

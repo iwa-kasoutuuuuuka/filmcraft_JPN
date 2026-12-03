@@ -16,8 +16,16 @@
 //!   never point into freed code); creation and destruction of instances are serialised.
 //!
 //! The limit of in-process hosting: a plug-in that crashes (access violation, a C++ exception
-//! escaping into the host, stack overflow) takes the process down; Rust cannot catch that. Hosting
-//! plug-ins in a separate process is the documented next step.
+//! escaping into the host, stack overflow) takes the process down; Rust cannot catch that. Scans
+//! therefore describe each plug-in in a helper process ([`crate::plugin_scan`]); processing audio in
+//! a separate process is the documented next step (ADR 0002).
+//!
+//! Editor windows ([`editor`]): a plug-in's own GUI (`IPlugView`) runs in a top-level window on
+//! one process-wide plug-in GUI thread with its own message loop, so a GUI that stalls freezes its
+//! window, not FilmCraft.
+
+mod editor;
+pub use editor::{EditorWindowInfo, open_editor_windows};
 
 use std::collections::HashMap;
 use std::ffi::{c_char, c_void};
@@ -25,7 +33,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use filmcraft_audio_dsp::plugin::{self as fp, PluginDescriptor, PluginError, PluginFormat, PluginParamInfo, PluginProcessor, ProcessConfig, ScanReport};
+use filmcraft_audio_dsp::plugin::{
+    self as fp, EditorEvent, EditorRequest, PluginDescriptor, PluginEditor, PluginError, PluginFormat, PluginParamInfo, PluginProcessor, ProcessConfig,
+    ScanOptions, ScanReport,
+};
 use vst3::Steinberg::Vst::*;
 use vst3::Steinberg::*;
 use vst3::{Class, ComPtr, ComWrapper, Interface};
@@ -35,6 +46,7 @@ use windows::core::{HSTRING, s};
 use crate::audio_plugins::{
     MAX_STATE_PART, c_string, decode_state, encode_state, find_vst3_bundles, is_effect_category, uid_string, vst3_binary, vst3_folders,
 };
+use crate::plugin_scan::{CachedScan, HelperOutcome, ScanCache, ScanHelper, file_stamp, run_scan_helper};
 
 /// The `PClassInfo::category` of audio processors (`kVstAudioEffectClass`).
 const AUDIO_EFFECT_CLASS: &str = "Audio Module Class";
@@ -388,25 +400,68 @@ impl IHostApplicationTrait for HostApp {
     }
 }
 
-/// Edits the controller reports (from its own GUI, not shown yet): acknowledged.
-struct Handler;
+/// Where an editor's controller reports edits: the events, and whether the plug-in asked for a
+/// restart (its parameter values or state changed as a whole, e.g. a preset loaded in its GUI).
+#[derive(Default)]
+struct EditSink {
+    events: Vec<EditorEvent>,
+    restart: bool,
+}
+
+/// Most events buffered between two GUI-thread passes.
+const MAX_SINK_EVENTS: usize = 4 * fp::MAX_EDITOR_EVENTS;
+
+/// Edits the controller reports from its own GUI: queued to the editor's sink when the instance
+/// has an editor, otherwise acknowledged.
+#[derive(Default)]
+struct Handler {
+    sink: Mutex<Option<Arc<Mutex<EditSink>>>>,
+}
+
+impl Handler {
+    fn push(&self, e: EditorEvent) {
+        if let Some(s) = self.sink.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+            let mut s = s.lock().unwrap_or_else(PoisonError::into_inner);
+            if s.events.len() < MAX_SINK_EVENTS {
+                s.events.push(e);
+            }
+        }
+    }
+}
 
 impl Class for Handler {
     type Interfaces = (IComponentHandler,);
 }
 
 impl IComponentHandlerTrait for Handler {
-    unsafe fn beginEdit(&self, _id: ParamID) -> tresult {
-        kResultOk
+    unsafe fn beginEdit(&self, id: ParamID) -> tresult {
+        guard(|| {
+            self.push(EditorEvent::BeginEdit(id));
+            kResultOk
+        })
     }
-    unsafe fn performEdit(&self, _id: ParamID, _value: ParamValue) -> tresult {
-        kResultOk
+    unsafe fn performEdit(&self, id: ParamID, value: ParamValue) -> tresult {
+        guard(|| {
+            if !value.is_finite() {
+                return kInvalidArgument;
+            }
+            self.push(EditorEvent::PerformEdit(id, value.clamp(0.0, 1.0)));
+            kResultOk
+        })
     }
-    unsafe fn endEdit(&self, _id: ParamID) -> tresult {
-        kResultOk
+    unsafe fn endEdit(&self, id: ParamID) -> tresult {
+        guard(|| {
+            self.push(EditorEvent::EndEdit(id));
+            kResultOk
+        })
     }
     unsafe fn restartComponent(&self, _flags: int32) -> tresult {
-        kResultOk
+        guard(|| {
+            if let Some(s) = self.sink.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+                s.lock().unwrap_or_else(PoisonError::into_inner).restart = true;
+            }
+            kResultOk
+        })
     }
 }
 
@@ -432,7 +487,7 @@ impl Instance {
     fn new(m: &Module, cid: &TUID) -> Result<Instance, String> {
         let _l = lifecycle_lock();
         let host = ComWrapper::new(HostApp);
-        let handler = ComWrapper::new(Handler);
+        let handler = ComWrapper::new(Handler::default());
         let ctx = host.as_com_ref::<IHostApplication>().map(|r| r.as_ptr() as *mut FUnknown).ok_or("host context")?;
         let mut obj: *mut c_void = std::ptr::null_mut();
         // SAFETY: `cid` is a 16-byte class id, the iid a 16-byte interface id, `obj` a valid
@@ -503,6 +558,11 @@ impl Instance {
             unsafe { c.setComponentHandler(h.as_ptr()) };
         }
         Ok(inst)
+    }
+
+    /// Route the controller's edits to `sink` (an editor's).
+    fn set_edit_sink(&self, sink: Arc<Mutex<EditSink>>) {
+        *self._handler.sink.lock().unwrap_or_else(PoisonError::into_inner) = Some(sink);
     }
 
     /// The controller's parameters (hidden, read-only, bypass and program-change ones left out).
@@ -850,6 +910,29 @@ impl Vst3Processor {
     }
 }
 
+impl Vst3Processor {
+    /// Queue a value the controller already has (an edit from its own GUI) for the processor.
+    fn queue_param(&mut self, id: u32, normalized: f64) {
+        if !normalized.is_finite() || !self.params.iter().any(|p| p.id == id) {
+            return;
+        }
+        let v = normalized.clamp(0.0, 1.0);
+        self.values.insert(id, v);
+        match self.pending.iter_mut().find(|(p, _)| *p == id) {
+            Some(e) => e.1 = v,
+            None => self.pending.push((id, v)),
+        }
+    }
+
+    /// Hand queued parameter changes to the processor without audio (a zero-sample block, the
+    /// VST3 "parameter flush"), so its state includes them.
+    fn flush(&mut self) {
+        if !self.pending.is_empty() {
+            self.block(&mut [], 0, 0);
+        }
+    }
+}
+
 impl PluginProcessor for Vst3Processor {
     fn process(&mut self, channels: &mut [&mut [f32]]) {
         let n = channels.iter().map(|c| c.len()).min().unwrap_or(0);
@@ -921,17 +1004,102 @@ impl PluginProcessor for Vst3Processor {
 pub struct Vst3Host {
     /// Search only these folders instead of the standard ones (tests, portable setups).
     folders: Option<Vec<PathBuf>>,
+    /// Describe plug-ins in this helper process (else in this process).
+    helper: Option<ScanHelper>,
+    /// The scan cache / block list file.
+    cache: Option<PathBuf>,
 }
 
 impl Vst3Host {
-    /// A host that searches the standard VST3 folders ([`vst3_folders`]).
+    /// A host that searches the standard VST3 folders ([`vst3_folders`]), scanning in process
+    /// without a cache (see [`Vst3Host::with_scan_helper`]).
     pub fn standard() -> Vst3Host {
-        Vst3Host { folders: None }
+        Vst3Host::default()
     }
     /// A host that searches only `folders`.
     pub fn with_folders(folders: Vec<PathBuf>) -> Vst3Host {
-        Vst3Host { folders: Some(folders) }
+        Vst3Host { folders: Some(folders), ..Default::default() }
     }
+    /// Describe each plug-in in a helper process: one that crashes or hangs is blocked instead of
+    /// taking this process down ([`crate::plugin_scan`]).
+    pub fn with_scan_helper(mut self, helper: ScanHelper) -> Vst3Host {
+        self.helper = Some(helper);
+        self
+    }
+    /// Keep scan results and blocked plug-ins in `file` between scans and sessions.
+    pub fn with_scan_cache(mut self, file: PathBuf) -> Vst3Host {
+        self.cache = Some(file);
+        self
+    }
+
+    /// Describe one plug-in file: from the cache, in the helper, or in process.
+    fn scan_file(&self, b: &Path, cache: &mut ScanCache, options: ScanOptions, r: &mut ScanReport) {
+        let stamp = vst3_binary(b).and_then(|bin| file_stamp(&bin));
+        if let (Some(st), false) = (&stamp, options.retry_blocked) {
+            match cache.get(b, st) {
+                Some(CachedScan::Described(d)) => {
+                    r.plugins.extend(d.iter().cloned());
+                    return;
+                }
+                Some(CachedScan::Blocked(why)) => {
+                    r.blocked.push((b.to_path_buf(), why.clone()));
+                    return;
+                }
+                None => {}
+            }
+        }
+        let outcome = match &self.helper {
+            Some(h) => run_scan_helper(h, b),
+            None => HelperOutcome::Unavailable(String::new()),
+        };
+        let outcome = match outcome {
+            HelperOutcome::Unavailable(why) => {
+                if !why.is_empty() {
+                    log::warn!("VST3 scan: {why}; describing {} in process", b.display());
+                }
+                match describe_module(b) {
+                    Ok(d) => HelperOutcome::Described(d),
+                    Err(e) => HelperOutcome::Failed(e),
+                }
+            }
+            o => o,
+        };
+        match outcome {
+            HelperOutcome::Described(d) => {
+                if let Some(st) = stamp {
+                    cache.insert(b, st, CachedScan::Described(d.clone()));
+                }
+                r.plugins.extend(d);
+            }
+            HelperOutcome::Failed(e) => {
+                log::info!("VST3 scan: {}: {e}", b.display());
+                cache.remove(b);
+                r.failures.push((b.to_path_buf(), e));
+            }
+            HelperOutcome::Crashed(why) => self.block(b, stamp, why, cache, r),
+            HelperOutcome::TimedOut(t) => {
+                self.block(b, stamp, format!("the plug-in did not finish loading within {} s and was stopped", t.as_secs()), cache, r)
+            }
+            HelperOutcome::Unavailable(_) => {}
+        }
+    }
+
+    fn block(&self, b: &Path, stamp: Option<String>, why: String, cache: &mut ScanCache, r: &mut ScanReport) {
+        log::warn!("VST3 scan: blocked {}: {why}", b.display());
+        if let Some(st) = stamp {
+            cache.insert(b, st, CachedScan::Blocked(why.clone()));
+        }
+        r.blocked.push((b.to_path_buf(), why));
+    }
+}
+
+/// The helper's describing step: Windows error dialogs off (a crash ends the helper at once, it
+/// does not wait for a click), then describe under `catch_unwind`.
+pub(crate) fn describe_in_helper(bundle: &Path) -> Result<Vec<PluginDescriptor>, String> {
+    use windows::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SEM_NOOPENFILEERRORBOX, SetErrorMode};
+    // SAFETY: a process-wide flag of the short-lived helper process; no pointers involved.
+    unsafe { SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX) };
+    std::panic::catch_unwind(|| describe_module(bundle)).unwrap_or_else(|_| Err("describing the plug-in failed unexpectedly".into()))
 }
 
 /// The class id of a uid string (inverse of `uid_string` for the COM layout).
@@ -983,10 +1151,15 @@ impl fp::PluginHost for Vst3Host {
     }
 
     fn scan(&self) -> ScanReport {
+        self.scan_with(ScanOptions::default())
+    }
+
+    fn scan_with(&self, options: ScanOptions) -> ScanReport {
         let folders: Vec<PathBuf> = match &self.folders {
             Some(f) => f.iter().filter(|d| d.is_dir()).cloned().collect(),
             None => vst3_folders(),
         };
+        let mut cache = self.cache.as_deref().map(ScanCache::load).unwrap_or_default();
         let mut r = ScanReport { folders: folders.clone(), ..Default::default() };
         let mut seen = std::collections::HashSet::new();
         for f in &folders {
@@ -995,16 +1168,20 @@ impl fp::PluginHost for Vst3Host {
                 if !seen.insert(key) || r.plugins.len() >= crate::audio_plugins::MAX_BUNDLES {
                     continue;
                 }
-                match describe_module(&b) {
-                    Ok(v) => r.plugins.extend(v),
-                    Err(e) => {
-                        log::info!("VST3 scan: {}: {e}", b.display());
-                        r.failures.push((b, e));
-                    }
-                }
+                self.scan_file(&b, &mut cache, options, &mut r);
+            }
+        }
+        if let Some(file) = &self.cache {
+            cache.prune_missing();
+            if let Err(e) = cache.save(file) {
+                log::warn!("VST3 scan cache {}: {e}", file.display());
             }
         }
         r
+    }
+
+    fn open_editor(&self, desc: &PluginDescriptor, request: EditorRequest<'_>) -> Result<Box<dyn PluginEditor>, PluginError> {
+        editor::open(desc, request).map(|e| Box::new(e) as Box<dyn PluginEditor>).map_err(PluginError)
     }
 
     fn instantiate(&self, desc: &PluginDescriptor, config: ProcessConfig, state: Option<&[u8]>) -> Result<Box<dyn PluginProcessor>, PluginError> {

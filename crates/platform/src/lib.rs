@@ -30,7 +30,10 @@
 //!
 //! Audio plug-in hosting lives here too ([`audio_plugins`], ADR 0002): [`register_audio_plugins`]
 //! registers the VST3 host (Windows) with `filmcraft_audio_dsp::plugin`; plug-ins then appear as
-//! audio effects (Audio Effects ▸ VST3) after a scan.
+//! audio effects (Audio Effects ▸ VST3) after a scan. Each plug-in is scanned in a helper process
+//! ([`plugin_scan`]: the executable answers [`plugin_scan_helper`]), so one that crashes or hangs is
+//! blocked instead of taking FilmCraft down; a plug-in's own editor window opens on a plug-in GUI
+//! thread (`vst3host`).
 //!
 //! Small OS queries live here too: the display language ([`locale`]) and process / thread CPU
 //! time for the performance counters ([`cputime`]).
@@ -50,6 +53,7 @@ pub mod mediafoundation;
 #[cfg(windows)]
 #[allow(unsafe_code)]
 pub mod mfencode;
+pub mod plugin_scan;
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 pub mod videotoolbox;
@@ -59,6 +63,7 @@ pub mod vst3host;
 
 pub use audio_plugins::register_audio_plugins;
 pub use hybrid::HybridDecoder;
+pub use plugin_scan::plugin_scan_helper;
 
 /// What [`register`] made available.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
