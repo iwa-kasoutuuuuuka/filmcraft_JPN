@@ -147,6 +147,26 @@ struct EsState {
     cc: Option<u8>,
 }
 
+/// The audio codec of a private-data (type 0x06) stream from its first PES packet: an MPEG audio
+/// stream id (0xC0–0xDF) whose payload starts with an ADTS (AAC) or an MPEG audio frame header.
+fn sniff_private_audio(stream_id: u8, payload: &[u8]) -> Option<Codec> {
+    if !(0xC0..=0xDF).contains(&stream_id) {
+        return None;
+    }
+    let (b0, b1, b2) = (*payload.first()?, *payload.get(1)?, *payload.get(2)?);
+    if b0 != 0xFF || b1 & 0xE0 != 0xE0 {
+        return None;
+    }
+    let layer = (b1 >> 1) & 3;
+    if layer == 0 {
+        // ADTS: 12-bit syncword, a sampling frequency index in range
+        (b1 & 0xF0 == 0xF0 && (b2 >> 2) & 0x0F < 13).then_some(Codec::AacAdts)
+    } else {
+        // MPEG audio: a version, a bitrate index and a sampling rate that are not reserved
+        (b1 & 0x18 != 0x08 && b2 >> 4 != 15 && (b2 >> 2) & 3 != 3).then_some(Codec::MpegAudio)
+    }
+}
+
 /// Map a PMT stream_type (and the ES descriptors) to a codec. `hdmv`: a Blu-ray / AVCHD stream
 /// (registration descriptor "HDMV", or 192-byte packets).
 pub(crate) fn codec_of(stream_type: u8, desc: &[u8], hdmv: bool) -> Codec {
@@ -355,6 +375,16 @@ pub(crate) fn scan<S: ByteSource + ?Sized>(src: &S, packet_size: usize, sync_off
             }
             let (hdr, bytes) = e.asm.packet(pk.pusi, pk.payload);
             if let Some(h) = hdr {
+                // private-data streams (type 0x06) with no descriptor that names them: audio PES
+                // ids carrying ADTS or MPEG audio frames are that audio (AAC in BDAV / AVCHD
+                // streams written as type 0x06, as some muxers do)
+                if e.stream.pes_packets == 0
+                    && e.stream.codec == Codec::Unknown(6)
+                    && let Some(c) = sniff_private_audio(h.stream_id, bytes)
+                {
+                    e.split = Splitter::new(&c);
+                    e.stream.codec = c;
+                }
                 e.stream.pes_packets += 1;
                 let pts = h.pts.map(|t| unwrap.unwrap(t));
                 let dts = h.dts.map(|t| unwrap.unwrap(t));
