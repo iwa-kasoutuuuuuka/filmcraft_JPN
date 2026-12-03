@@ -7,6 +7,7 @@ cargo test --release -p filmcraft-hevc          # codec tests are much faster in
 cargo xtask ci                                  # all gates (fmt, clippy, tests, layers, assets, parity, wasm)
 cargo xtask parity [--commands]                 # parity report against Premiere 26 → target/parity/
 cargo xtask fixtures                            # pre-generate the ffmpeg fixture matrix
+cargo xtask smoke                               # headless playback + H.264 export of the desktop app (§7)
 FILMCRAFT_REQUIRE_ORACLES=1 cargo test --workspace   # CI: missing ffmpeg fails instead of skipping
 ```
 
@@ -337,3 +338,49 @@ writes `target/parity/parity.{md,json}`:
 `cargo xtask ci` runs `cargo xtask parity --check`, which fails when a Premiere item goes missing
 or the fidelity file names an unknown id, an unknown level, has a duplicate or a line without a
 reason.
+
+## 7. Runtime smoke test (Windows and Linux)
+
+`cargo xtask smoke [--seconds N] [--audio auto|device|null|off] [--no-build]` checks that the
+shipped desktop binary plays and exports on the machine it runs on, without a window. CI runs it
+on `ubuntu-latest` and `windows-latest` (the `smoke` job in `.github/workflows/ci.yml`, next to
+the full gates, which run the test suite on both).
+
+1. ffmpeg makes `<target>/fixtures/smoke/smoke.mp4`: 4 s of 1280×720 30 fps H.264 (`testsrc2`)
+   with a 440 Hz stereo AAC tone.
+2. `cargo build --release -p filmcraft`, then `filmcraft --smoke <fixture> --out <target>/smoke/export.mp4`
+   (`apps/filmcraft/src/smoke.rs`): `file.import`, `file.newSequenceFromClip`, N seconds of
+   playback through the Program monitor's frame server (scheduler, prefetch, cache and the
+   playback meter, as the UI drives them) with the playback audio mix
+   (`filmcraft_ui_egui::playback_audio_fill`, the callback the monitors give the device), then
+   `file.exportMedia` as H.264. The audio device is the clock as in the app; without one (CI
+   runners have none) a null sink pulls the mix at real time. `--audio device` fails without a
+   working device; `auto` (the default) falls back and says why.
+3. The report (`<target>/smoke/report.json`, uploaded by CI) must show frames, a non-silent mix,
+   and an export that ffprobe reads as H.264 1280×720, 120 frames, 4 s, with an audio stream, and
+   that ffmpeg decodes without an error.
+
+On a user's machine the same mode is a quick diagnosis: `filmcraft --smoke clip.mp4 --audio device`
+prints one JSON line with what played, the audio output used, its stream errors and restarts.
+
+### Linux audio (#23)
+
+On Linux the output goes through cpal's ALSA host (usually the `default` PCM, i.e. PipeWire or
+PulseAudio behind the ALSA plug-in). Users reported `alsa::poll() returned POLLERR` printed
+forever after a second or two of sound, with the picture standing still: after an underrun the
+stream stays in an error state that cpal does not recover from, and the app kept reading the dead
+stream's frame counter as its clock. What the app does now (`apps/filmcraft/src/audio.rs`):
+
+- ALSA buffers are at least 1024 frames (512 underran; users found 1024 to work);
+- a stream error marks the stream failed (logged once, not once per poll); the UI calls
+  `AudioOut::poll` every frame while playing, which rebuilds the stream with a doubled buffer, up
+  to four times; the clock holds still meanwhile so picture and sound stay in sync;
+- after that, or when no device opens at all, `played_frames` returns `None` and the monitors go
+  on with the wall clock from where they were, without sound;
+- a panic in the mix plays silence instead of taking the audio thread down.
+
+Checked on WSL2 (Ubuntu 24.04): the no-device path (plain ALSA, no sound card) and, through the
+ALSA PulseAudio plug-in to WSLg's PulseAudio server, real playback with the device as the clock.
+Still needs a real Linux desktop with PipeWire: whether the 1024-frame minimum alone prevents the
+POLLERR, and how fast the rebuild is there (a user's `filmcraft --smoke clip.mp4 --audio device`
+report answers both).

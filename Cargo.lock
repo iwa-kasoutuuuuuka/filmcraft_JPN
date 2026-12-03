@@ -1788,6 +1788,8 @@ dependencies = [
  "egui",
  "filmcraft-engine",
  "filmcraft-platform",
+ "filmcraft-project",
+ "filmcraft-time",
  "filmcraft-ui-egui",
  "log",
  "muda",

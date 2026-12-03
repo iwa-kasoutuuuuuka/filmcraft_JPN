@@ -24,6 +24,9 @@ tts = ["filmcraft-engine/tts"]
 filmcraft-engine = { workspace = true }
 filmcraft-ui-egui = { workspace = true }
 filmcraft-platform = { workspace = true }
+# `filmcraft --smoke` (src/smoke.rs)
+filmcraft-project = { workspace = true }
+filmcraft-time = { workspace = true }
 egui = { workspace = true }
 eframe = { workspace = true, features = ["default_fonts", "wgpu", "accesskit", "wayland", "x11"] }
 serde_json = { workspace = true }
