@@ -18,8 +18,10 @@ use std::io::Write;
 
 mod audio_out;
 mod av1_out;
+mod hevc_out;
 pub mod hw;
 mod job;
+mod mkv_out;
 mod mxf_out;
 mod pcm;
 mod pipeline;
@@ -65,8 +67,8 @@ pub enum Format {
     #[serde(rename = "h264", alias = "H264")]
     H264,
     /// MPEG-4 (or QuickTime), HEVC (H.265) Main video + AAC audio. Encoded by an OS hardware
-    /// encoder: FilmCraft has no HEVC encoder of its own yet, so the format is [`available`] only
-    /// where the system has one (Windows: Media Foundation).
+    /// encoder where the system has one (Windows: Media Foundation), otherwise by FilmCraft's own
+    /// software encoder (`filmcraft-hevcenc`, Main 8-bit).
     #[serde(rename = "hevc", alias = "Hevc")]
     Hevc,
     /// MPEG-4, AV1 video (rav1e, 8-bit 4:2:0) + AAC audio.
@@ -269,6 +271,9 @@ pub struct ExportSettings {
     /// exports stay opaque.
     #[serde(default)]
     pub alpha: bool,
+    /// Encode 10 bits per sample (AV1): less banding in gradients. HDR exports are always 10-bit.
+    #[serde(default)]
+    pub ten_bit: bool,
     /// Output frame size (None = Match Source: the sequence size times `scale`).
     pub frame_size: Option<(u32, u32)>,
     /// Output frame rate (None = Match Source).
@@ -464,6 +469,7 @@ impl Default for ExportSettings {
             mxf_video_codec: MxfVideoCodec::default(),
             sdr: false,
             alpha: false,
+            ten_bit: false,
             frame_size: None,
             frame_rate: None,
             scaling: Scaling::default(),
@@ -496,6 +502,11 @@ impl ExportSettings {
     pub fn validate(&self) -> Result<()> {
         if self.field_order != FieldOrder::Progressive && self.has_video() {
             return Err(ExportError::Unsupported(format!("{} field order: FilmCraft's encoders write progressive frames", self.field_order.label())));
+        }
+        if self.container() == Multiplexer::Webm && self.has_audio() {
+            return Err(ExportError::Unsupported(
+                "WebM audio is Opus or Vorbis, which FilmCraft cannot encode yet: turn off Export Audio, or choose Matroska (AV1 + AAC)".into(),
+            ));
         }
         if self.effects.image_overlay.enabled && self.effects.image_overlay.path.trim().is_empty() {
             return Err(ExportError::Unsupported("image overlay: no image file chosen".into()));
@@ -613,7 +624,7 @@ pub type AudioEncoderFactory = fn(format: Format, sample_rate: u32, channels: u3
 
 fn video_factories() -> &'static RwLock<Vec<EncoderFactory>> {
     static F: OnceLock<RwLock<Vec<EncoderFactory>>> = OnceLock::new();
-    F.get_or_init(|| RwLock::new(vec![h264_factory, av1_out::av1_factory, prores_factory, dnx_factory, mjpeg_factory]))
+    F.get_or_init(|| RwLock::new(vec![h264_factory, hevc_out::hevc_factory, av1_out::av1_factory, prores_factory, dnx_factory, mjpeg_factory]))
 }
 fn audio_factories() -> &'static RwLock<Vec<AudioEncoderFactory>> {
     static F: OnceLock<RwLock<Vec<AudioEncoderFactory>>> = OnceLock::new();
@@ -658,13 +669,15 @@ pub fn register_audio_encoder(f: AudioEncoderFactory) {
     audio_factories().write().unwrap_or_else(|e| e.into_inner()).insert(0, f);
 }
 
-/// Whether a format can currently be exported. Every [`Format`] has a built-in encoder except HEVC,
-/// which needs a registered (hardware) encoder: asked once (per set of registered encoders and
-/// state of the hardware encoding switch) by creating one.
+/// Whether a format can currently be exported: every [`Format`] has a built-in encoder (HEVC uses
+/// a hardware encoder where one is registered and FilmCraft's software encoder otherwise).
 pub fn available(format: Format) -> bool {
-    if format != Format::Hevc {
-        return Format::ALL.contains(&format);
-    }
+    Format::ALL.contains(&format)
+}
+
+/// Whether HEVC exports would use a hardware (OS) encoder now: asked once per set of registered
+/// encoders and state of the hardware encoding switch, by creating one.
+pub fn hevc_hardware_available() -> bool {
     static PROBED: Mutex<Option<((usize, bool), bool)>> = Mutex::new(None);
     let factories: Vec<EncoderFactory> = video_factories().read().unwrap_or_else(|e| e.into_inner()).clone();
     let key = (factories.len(), hw::hardware_encoding());
@@ -675,7 +688,7 @@ pub fn available(format: Format) -> bool {
         return v;
     }
     let s = ExportSettings { format: Format::Hevc, ..Default::default() };
-    let v = factories.iter().any(|f| matches!(f(Format::Hevc, 1280, 720, FrameRate::FPS_30, &s), Some(Ok(_))));
+    let v = factories.iter().any(|f| matches!(f(Format::Hevc, 1280, 720, FrameRate::FPS_30, &s), Some(Ok(e)) if e.is_hardware()));
     *probed = Some((key, v));
     v
 }
@@ -1238,6 +1251,59 @@ pub fn rgbf_to_yuv420_8(rgb: &[f32], w: usize, h: usize, kr: f32, kb: f32, y: &m
     });
 }
 
+/// Limited-range 10-bit planar 4:2:0 (samples 0..=1023) from encoded R'G'B' floats with matrix
+/// (Kr, Kb): the arithmetic of [`rgbf_to_yuv420_8`] at 10 bits (luma 64..=940, chroma 64..=960,
+/// codes 4..=1019).
+#[allow(clippy::too_many_arguments)]
+pub fn rgbf_to_yuv420_10(rgb: &[f32], w: usize, h: usize, kr: f32, kb: f32, y: &mut Vec<u16>, u: &mut Vec<u16>, v: &mut Vec<u16>) {
+    let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
+    y.clear();
+    u.clear();
+    v.clear();
+    y.resize(w * h, 64);
+    u.resize(cw * ch, 512);
+    v.resize(cw * ch, 512);
+    if w == 0 || h == 0 || rgb.len() < w * h * 3 {
+        return;
+    }
+    let kg = 1.0 - kr - kb;
+    let (sb, sr) = (2.0 * (1.0 - kb), 2.0 * (1.0 - kr));
+    let code = |v: f32| v.round().clamp(4.0, 1019.0) as u16;
+    y.par_chunks_mut(w * 2).zip(u.par_chunks_mut(cw).zip(v.par_chunks_mut(cw))).enumerate().for_each(|(cy, (yr, (ur, vr)))| {
+        let rows = yr.len() / w;
+        let mut us = vec![0f32; cw];
+        let mut vs = vec![0f32; cw];
+        let mut cnt = vec![0f32; cw];
+        for dy in 0..rows {
+            let row = cy * 2 + dy;
+            let Some(src) = rgb.get(row * w * 3..(row + 1) * w * 3) else { continue };
+            for (x, p) in src.as_chunks::<3>().0.iter().enumerate() {
+                let (r, g, b) = (p[0], p[1], p[2]);
+                let yy = kr * r + kg * g + kb * b;
+                if let Some(o) = yr.get_mut(dy * w + x) {
+                    *o = code(64.0 + 876.0 * yy);
+                }
+                us[x / 2] += (b - yy) / sb;
+                vs[x / 2] += (r - yy) / sr;
+                cnt[x / 2] += 1.0;
+            }
+        }
+        for cx in 0..cw {
+            let n = cnt[cx].max(1.0);
+            ur[cx] = code(512.0 + 896.0 * us[cx] / n);
+            vr[cx] = code(512.0 + 896.0 * vs[cx] / n);
+        }
+    });
+}
+
+/// Limited-range BT.709 10-bit planar 4:2:0 from straight sRGB RGBA8 (the SDR path of 10-bit
+/// exports): [`rgbf_to_yuv420_10`] of the bytes as R'G'B'.
+pub fn rgba_to_yuv420_10(rgba: &[u8], w: usize, h: usize, y: &mut Vec<u16>, u: &mut Vec<u16>, v: &mut Vec<u16>) {
+    let n = w.saturating_mul(h);
+    let rgb: Vec<f32> = rgba.as_chunks::<4>().0.iter().take(n).flat_map(|p| [p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0]).collect();
+    rgbf_to_yuv420_10(&rgb, w, h, 0.2126, 0.0722, y, u, v);
+}
+
 fn h264_factory(format: Format, w: u32, h: u32, rate: FrameRate, s: &ExportSettings) -> Option<Result<Box<dyn VideoEncoder>>> {
     if format != Format::H264 {
         return None;
@@ -1463,3 +1529,5 @@ mod mxf_tests;
 
 #[cfg(test)]
 mod av1_tests;
+#[cfg(test)]
+mod hevc_tests;

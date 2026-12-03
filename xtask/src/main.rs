@@ -45,6 +45,7 @@ const LAYERS: &[(&str, u8)] = &[
     ("h264enc", 0),
     ("av1enc", 0),
     ("hevc", 0),
+    ("hevcenc", 0),
     ("vp9", 0),
     ("prores", 0),
     ("mjpeg", 0),
