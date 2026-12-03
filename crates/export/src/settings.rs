@@ -87,7 +87,8 @@ impl BitrateMode {
     }
 }
 
-/// Container of H.264 exports.
+/// Container of the delivery exports: MP4 or QuickTime for H.264 / HEVC; MP4, WebM or Matroska
+/// for AV1.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Multiplexer {
@@ -95,6 +96,26 @@ pub enum Multiplexer {
     Mp4,
     /// QuickTime.
     Mov,
+    /// WebM (AV1 video; WebM audio is Opus / Vorbis, which FilmCraft cannot encode yet, so
+    /// WebM exports are video only).
+    Webm,
+    /// Matroska (`.mkv`): AV1 video + AAC audio.
+    Matroska,
+}
+
+impl Multiplexer {
+    pub fn label(self) -> &'static str {
+        match self {
+            Multiplexer::Mp4 => "MP4",
+            Multiplexer::Mov => "QuickTime",
+            Multiplexer::Webm => "WebM",
+            Multiplexer::Matroska => "Matroska",
+        }
+    }
+    /// A Matroska-family container (WebM or Matroska).
+    pub fn is_matroska(self) -> bool {
+        matches!(self, Multiplexer::Webm | Multiplexer::Matroska)
+    }
 }
 
 /// Video codec of an MXF export.
@@ -402,6 +423,17 @@ pub struct Resolved {
 
 impl ExportSettings {
     /// The format whose video encoder runs: the MXF video codec for MXF exports, else the format.
+    /// The container actually written for the delivery formats: the multiplexer setting where
+    /// the format supports it (H.264 / HEVC: MP4 or QuickTime; AV1: MP4, WebM or Matroska), MP4
+    /// otherwise (a setting left over from another format).
+    pub fn container(&self) -> Multiplexer {
+        match (self.format, self.multiplexer) {
+            (f, Multiplexer::Mov) if f.is_delivery() => Multiplexer::Mov,
+            (Format::Av1, m @ (Multiplexer::Webm | Multiplexer::Matroska)) => m,
+            _ => Multiplexer::Mp4,
+        }
+    }
+
     pub fn video_format(&self) -> Format {
         if self.format.is_mxf() { self.mxf_video_codec.encoder_format() } else { self.format }
     }
@@ -458,8 +490,8 @@ impl ExportSettings {
             (_, AudioCodec::Flac) if self.format.is_delivery() || self.format == Format::Av1 => AudioCodec::Aac,
             (_, AudioCodec::Flac) => AudioCodec::Pcm,
             (Format::Wav | Format::Aiff | Format::MxfOp1a | Format::MxfOpAtom, _) => AudioCodec::Pcm,
-            (Format::H264 | Format::Hevc, _) if self.multiplexer == Multiplexer::Mp4 => AudioCodec::Aac,
-            // AV1 goes in MP4 only, with AAC (no PCM in MP4)
+            (Format::H264 | Format::Hevc, _) if self.container() == Multiplexer::Mp4 => AudioCodec::Aac,
+            // AV1 in MP4 or Matroska: AAC
             (Format::Av1, _) => AudioCodec::Aac,
             (_, AudioCodec::Auto) if self.format.is_delivery() => AudioCodec::Aac,
             (_, AudioCodec::Auto) => AudioCodec::Pcm,
@@ -490,7 +522,12 @@ impl ExportSettings {
 
     /// File extension of the output.
     pub fn extension(&self) -> &'static str {
-        if self.format.is_delivery() && self.multiplexer == Multiplexer::Mov { "mov" } else { self.format.extension() }
+        match self.container() {
+            Multiplexer::Mov => "mov",
+            Multiplexer::Webm => "webm",
+            Multiplexer::Matroska => "mkv",
+            Multiplexer::Mp4 => self.format.extension(),
+        }
     }
 
     /// Estimated output size in bytes for `duration` of a sequence (`seq_w`×`seq_h` at `seq_rate`).
@@ -616,8 +653,7 @@ impl ExportSettings {
             "No audio".to_string()
         };
         let container = match self.format {
-            Format::H264 | Format::Hevc if self.multiplexer == Multiplexer::Mov => "QuickTime",
-            Format::H264 | Format::Hevc | Format::Av1 => "MP4",
+            Format::H264 | Format::Hevc | Format::Av1 => self.container().label(),
             Format::ProRes | Format::DnxHr | Format::Mjpeg => "QuickTime",
             Format::MxfOp1a | Format::MxfOpAtom => self.mxf_video_codec.label(),
             Format::PngSequence | Format::TiffSequence | Format::BmpSequence => "Image sequence",
