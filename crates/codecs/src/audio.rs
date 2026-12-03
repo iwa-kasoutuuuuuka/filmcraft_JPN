@@ -597,6 +597,7 @@ impl AudioFileSource {
         if samples.is_empty() {
             return Err(CodecError::Decode("no audio decoded".into()));
         }
+        trim_encoder_delay(&mut samples, &track.codec_params);
         let frames = samples[0].len();
         let codec_name =
             symphonia::default::get_codecs().get_codec(track.codec_params.codec).map(|d| d.short_name.to_uppercase()).unwrap_or_else(|| ext.to_uppercase());
@@ -628,6 +629,27 @@ impl MediaSource for AudioFileSource {
     }
     fn audio(&self, start: i64, frames: usize, sample_rate: u32) -> std::result::Result<AudioBuffer, MediaError> {
         Ok(read_resampled(&self.samples, self.rate, start, frames, sample_rate))
+    }
+}
+
+/// Gapless MPEG audio: drop the encoder + decoder delay at the start and the padding at the end
+/// that the LAME / Lavc tag of the Xing / Info frame records (symphonia reads the tag into
+/// `delay` / `padding`; its own gapless mode is not used because a hostile tag whose delay and
+/// padding exceed the frame count underflows there). Without this an MP3 started ~1105 samples
+/// late and ran ~45 ms long. A tag that would trim everything is ignored.
+fn trim_encoder_delay(samples: &mut [Vec<f32>], params: &symphonia::core::codecs::CodecParameters) {
+    use symphonia::core::codecs::{CODEC_TYPE_MP1, CODEC_TYPE_MP2, CODEC_TYPE_MP3};
+    if ![CODEC_TYPE_MP1, CODEC_TYPE_MP2, CODEC_TYPE_MP3].contains(&params.codec) {
+        return;
+    }
+    let (delay, padding) = (params.delay.unwrap_or(0) as usize, params.padding.unwrap_or(0) as usize);
+    let frames = samples.iter().map(Vec::len).min().unwrap_or(0);
+    if delay.saturating_add(padding) >= frames {
+        return;
+    }
+    for c in samples.iter_mut() {
+        c.truncate(frames - padding);
+        c.drain(..delay);
     }
 }
 

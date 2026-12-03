@@ -525,3 +525,19 @@ fn rgbf_to_p010_is_the_10_bit_conversion() {
     // short buffers are left alone
     rgbf_to_p010(&rgb[..3], w, h, kr, kb, &mut y, &mut uv);
 }
+
+/// Regression: a sequence at a low sample rate (a 3GP clip's 16 kHz mono AAC) failed to export
+/// as H.264 / AAC: the preset's 320 kb/s is more than an AAC frame can hold at 16 kHz.
+#[test]
+fn aac_encodes_at_low_sample_rates_with_a_high_preset_bitrate() {
+    for (rate, ch) in [(8_000u32, 1u32), (16_000, 1), (22_050, 2), (32_000, 6), (48_000, 2), (96_000, 2)] {
+        let mut s = ExportSettings::default();
+        s.audio.bitrate_kbps = 512;
+        let enc = aac_factory(Format::H264, rate, ch, &s).unwrap();
+        assert!(enc.is_ok(), "{rate} Hz × {ch}: {:?}", enc.err().map(|e| e.to_string()));
+        let b = aac_bitrate(rate, ch, 320);
+        assert!(b <= 6144 * ch * rate / 1024 && b >= 1000 * ch, "{rate} × {ch}: {b}");
+    }
+    assert_eq!(aac_bitrate(48_000, 2, 320), 320_000, "unchanged where it fits");
+    assert_eq!(aac_bitrate(0, 0, 320), 1000, "hostile settings give a bitrate, not a panic");
+}
