@@ -15,7 +15,9 @@
 //! Samples are fed as Annex B access units (the parameter sets of the sample entry go in front of
 //! the first one of a run). The transform returns pictures in presentation order as NV12 / P010
 //! Direct3D textures; each is read back (`IMF2DBuffer2::Lock2DSize`) and copied into planar
-//! [`PixelData::Yuv8`] / [`PixelData::Yuv16`], cropped to the picture's output rectangle.
+//! [`PixelData::Yuv8`] / [`PixelData::Yuv16`], cropped to the picture's output rectangle, or,
+//! when the compositor takes GPU pictures ([`crate::d3dshare`]), copied on the GPU into a shared
+//! texture and handed out as [`PixelData::Gpu`].
 
 use std::collections::VecDeque;
 use std::mem::ManuallyDrop;
@@ -74,15 +76,15 @@ pub(crate) fn runtime() -> std::result::Result<(), String> {
 
 /// What the transform outputs and what each picture carries.
 #[derive(Clone, Debug)]
-struct Layout {
+pub(crate) struct Layout {
     /// `MFVideoFormat_NV12` or `MFVideoFormat_P010`.
-    subtype: GUID,
+    pub(crate) subtype: GUID,
     /// Output rectangle in the decoded surface (luma samples).
-    crop: (u32, u32, u32, u32),
+    pub(crate) crop: (u32, u32, u32, u32),
     /// Significant bits per sample (8 = `Yuv8`).
-    bits: u32,
-    color: filmcraft_color::ColorInfo,
-    par: (u32, u32),
+    pub(crate) bits: u32,
+    pub(crate) color: filmcraft_color::ColorInfo,
+    pub(crate) par: (u32, u32),
 }
 
 /// The layout for a stream, or why Media Foundation is not used for it.
@@ -110,7 +112,7 @@ fn layout(info: &NalStreamInfo) -> std::result::Result<Layout, String> {
 pub(crate) struct Device {
     pub(crate) manager: IMFDXGIDeviceManager,
     // Kept alive for the manager; read-back copies run on it.
-    device: ID3D11Device,
+    pub(crate) device: ID3D11Device,
 }
 
 // SAFETY: a Direct3D 11 device with multithread protection on (set in `Device::new`) and the DXGI
@@ -121,24 +123,16 @@ unsafe impl Sync for Device {}
 
 impl Device {
     fn new() -> std::result::Result<Device, String> {
-        let mut device: Option<ID3D11Device> = None;
-        // SAFETY: `device` is a valid out pointer for the call; the other out pointers are not
-        // requested. No adapter and no software rasterizer module: the default hardware adapter.
-        unsafe {
-            D3D11CreateDevice(
-                None,
-                D3D_DRIVER_TYPE_HARDWARE,
-                HMODULE::default(),
-                D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
-                None,
-                D3D11_SDK_VERSION,
-                Some(&mut device),
-                None,
-                None,
-            )
-        }
-        .map_err(|e| err("D3D11CreateDevice", e))?;
-        let device = device.ok_or("no Direct3D 11 device")?;
+        // the compositor's adapter when it takes GPU pictures (they must be on its adapter), else
+        // the default hardware adapter
+        let device = match crate::d3dshare::preferred_adapter().map(create_on) {
+            Some(Ok(d)) => d,
+            Some(Err(e)) => {
+                log::warn!("no Direct3D 11 device on the compositor's adapter ({e}); using the default adapter");
+                create_on_default()?
+            }
+            None => create_on_default()?,
+        };
         let multithread: ID3D11Multithread = device.cast().map_err(|e| err("ID3D11Multithread", e))?;
         // SAFETY: a valid interface; decoders use the device from their own threads.
         let _ = unsafe { multithread.SetMultithreadProtected(true) };
@@ -157,6 +151,56 @@ impl Device {
         static DEVICE: OnceLock<std::result::Result<Device, String>> = OnceLock::new();
         DEVICE.get_or_init(Device::new).as_ref().map_err(Clone::clone)
     }
+}
+
+/// A video-capable Direct3D 11 device on the default hardware adapter.
+fn create_on_default() -> std::result::Result<ID3D11Device, String> {
+    let mut device: Option<ID3D11Device> = None;
+    // SAFETY: `device` is a valid out pointer for the call; the other out pointers are not
+    // requested. No adapter and no software rasterizer module: the default hardware adapter.
+    unsafe {
+        D3D11CreateDevice(
+            None,
+            D3D_DRIVER_TYPE_HARDWARE,
+            HMODULE::default(),
+            D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+            None,
+            D3D11_SDK_VERSION,
+            Some(&mut device),
+            None,
+            None,
+        )
+    }
+    .map_err(|e| err("D3D11CreateDevice", e))?;
+    device.ok_or_else(|| "no Direct3D 11 device".into())
+}
+
+/// A video-capable Direct3D 11 device on the adapter `luid`.
+fn create_on(luid: windows::Win32::Foundation::LUID) -> std::result::Result<ID3D11Device, String> {
+    use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory4};
+    // SAFETY: no arguments; interface out.
+    let factory: IDXGIFactory4 = unsafe { CreateDXGIFactory1() }.map_err(|e| err("CreateDXGIFactory1", e))?;
+    // SAFETY: a valid factory and a plain value.
+    let adapter: IDXGIAdapter = unsafe { factory.EnumAdapterByLuid(luid) }.map_err(|e| err("IDXGIFactory4::EnumAdapterByLuid", e))?;
+    let mut device: Option<ID3D11Device> = None;
+    // SAFETY: a valid adapter (driver type UNKNOWN, as an explicit adapter requires); `device` is
+    // a valid out pointer for the call; the other out pointers are not requested.
+    unsafe {
+        D3D11CreateDevice(
+            &adapter,
+            D3D_DRIVER_TYPE_UNKNOWN,
+            HMODULE::default(),
+            D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+            None,
+            D3D11_SDK_VERSION,
+            Some(&mut device),
+            None,
+            None,
+        )
+    }
+    .map_err(|e| err("D3D11CreateDevice", e))?;
+    device.ok_or_else(|| "no Direct3D 11 device".into())
 }
 
 /// A decoder transform set up for one stream.
@@ -411,7 +455,7 @@ fn copy_out(sample: &IMFSample, l: &Layout) -> std::result::Result<VideoFrame, S
 /// A mapped NV12 / P010 picture (`rows` rows of luma, then `rows / 2` rows of interleaved CbCr,
 /// every row `pitch` bytes apart) as a planar frame: chroma deinterleaved, cropped to the output
 /// rectangle, 10-bit samples shifted down from the high bits.
-fn planar(data: &[u8], pitch: usize, rows: usize, l: &Layout) -> std::result::Result<VideoFrame, String> {
+pub(crate) fn planar(data: &[u8], pitch: usize, rows: usize, l: &Layout) -> std::result::Result<VideoFrame, String> {
     let (cx, cy, w, h) = l.crop;
     let (w, h, cx, cy) = (w as usize, h as usize, cx as usize, cy as usize);
     let bps = if l.bits > 8 { 2 } else { 1 };
@@ -472,8 +516,16 @@ struct Readback {
     ring: Vec<ID3D11Texture2D>,
     made_for: (u32, u32, DXGI_FORMAT),
     next: usize,
-    /// (pts, ring slot) of pictures copied and not yet mapped, oldest first.
-    pending: VecDeque<(i64, usize)>,
+    /// Pictures copied and not yet handed out, oldest first.
+    pending: VecDeque<(i64, Pending)>,
+}
+
+/// A picture on its way out of [`Readback`].
+enum Pending {
+    /// In this ring slot, to be mapped.
+    Staging(usize),
+    /// In a shared texture, to be handed out as it is ([`crate::d3dshare`]).
+    Shared(Box<crate::d3dshare::InFlight>),
 }
 
 // SAFETY: the immediate context of a device with multithread protection on (`Device::new`), and
@@ -509,6 +561,15 @@ impl Readback {
             return Err(format!("decoded picture is {}x{}, the stream's is {w}x{h}", desc.Width, desc.Height));
         }
         let mut out = Vec::new();
+        if crate::d3dshare::enabled()
+            && let Some(f) = crate::d3dshare::copy(&self.device, &self.context, &texture, sub, desc.Format, l)
+        {
+            self.pending.push_back((pts, Pending::Shared(Box::new(f))));
+            while self.pending.len() >= READBACK_DEPTH {
+                out.push(self.map_oldest(l)?);
+            }
+            return Ok(out);
+        }
         if self.made_for != (desc.Width, desc.Height, desc.Format) {
             // a new size or format: what is in the old ring comes out first
             out.extend(self.finish(l)?);
@@ -521,7 +582,7 @@ impl Readback {
         // SAFETY: both textures belong to the device of `context`, have the same size and format,
         // and `sub` is the picture's subresource of the decoder texture (array).
         unsafe { self.context.CopySubresourceRegion(dst, 0, 0, 0, 0, &texture, sub, None) };
-        self.pending.push_back((pts, slot));
+        self.pending.push_back((pts, Pending::Staging(slot)));
         self.next = (slot + 1) % READBACK_DEPTH;
         // the ring slot `next` is overwritten by the next copy: map it out first
         while self.pending.len() >= READBACK_DEPTH {
@@ -564,7 +625,10 @@ impl Readback {
     }
 
     fn map_oldest(&mut self, l: &Layout) -> std::result::Result<(i64, VideoFrame), String> {
-        let (pts, slot) = self.pending.pop_front().ok_or("read-back ring is empty")?;
+        let (pts, slot) = match self.pending.pop_front().ok_or("read-back ring is empty")? {
+            (pts, Pending::Staging(slot)) => (pts, slot),
+            (pts, Pending::Shared(f)) => return f.finish(&self.context).map(|frame| (pts, frame)),
+        };
         let tex = self.ring.get(slot).ok_or("read-back ring")?;
         let mut m = D3D11_MAPPED_SUBRESOURCE::default();
         // SAFETY: a staging texture with CPU read access, its only subresource, a valid out pointer;

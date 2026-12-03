@@ -285,7 +285,7 @@ fn gpu_decodes(pipe: &ColorPipeline, cs: ColorSpace, frame: &VideoFrame) -> bool
     if pipe.is_plain() {
         return !crate::colorman::needs_management(pipe, cs, frame);
     }
-    let yuv = matches!(frame.data, PixelData::Yuv8 { .. } | PixelData::Yuv16 { .. });
+    let yuv = matches!(frame.data, PixelData::Yuv8 { .. } | PixelData::Yuv16 { .. } | PixelData::Gpu(_));
     let space = match cs {
         ColorSpace::Rec709 | ColorSpace::Srgb | ColorSpace::Linear709 => !matches!(frame.data, PixelData::RgbaF32(_)),
         ColorSpace::Rec2100Pq | ColorSpace::Rec2100Hlg => yuv,

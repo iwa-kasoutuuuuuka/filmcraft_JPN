@@ -28,12 +28,17 @@ filmcraft-isobmff = { workspace = true }
 log = { workspace = true }
 # plug-in scan helper answers and the scan cache (docs/adr/0002-audio-plugin-hosting.md)
 serde_json = { workspace = true }
+# the compositor's device type (`enable_gpu_frames`)
+wgpu = { version = "30", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 filmcraft-color = { workspace = true }
 filmcraft-export = { workspace = true }
 filmcraft-frame = { workspace = true }
+filmcraft-gpu = { workspace = true }
 filmcraft-time = { workspace = true }
+# Direct3D 12 interop of the compositor's device (shared decoded pictures, `d3dshare`)
+wgpu = { version = "30", default-features = false, features = ["dx12"] }
 # VST 3 API bindings generated from the MIT-licensed VST 3 SDK headers (pre-generated; no C++ build).
 vst3 = "0.3"
 windows = { version = "0.62", features = [
@@ -42,9 +47,11 @@ windows = { version = "0.62", features = [
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Gdi",
     "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Direct3D12",
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Media_MediaFoundation",
+    "Win32_Security",
     "Win32_System_LibraryLoader",
     "Win32_System_Com",
     "Win32_System_Diagnostics_Debug",
@@ -64,6 +71,8 @@ objc2-core-video = "0.3.2"
 objc2-video-toolbox = "0.3.2"
 
 [dev-dependencies]
+pollster = "0.4"
+filmcraft-geom = { workspace = true }
 filmcraft-testkit = { workspace = true }
 filmcraft-media = { workspace = true }
 filmcraft-frame = { workspace = true }
