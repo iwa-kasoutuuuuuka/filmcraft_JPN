@@ -83,8 +83,11 @@ struct Slot {
     size: (u32, u32),
     format: DXGI_FORMAT,
     bytes: usize,
-    /// The texture opened on a wgpu device (keyed by its `ID3D12Device`), made once.
-    imported: Mutex<Option<(usize, Imported)>>,
+    /// The texture opened on a wgpu device, made once per device: keyed by [`device_key`], with
+    /// the device kept alive so the key is not reused. (Every wgpu device of an adapter shares one
+    /// `ID3D12Device`, and wgpu's own device ids repeat across instances; a texture of one wgpu
+    /// device used on another panics inside wgpu.)
+    imported: Mutex<Option<(usize, wgpu::Device, Imported)>>,
 }
 
 // SAFETY: a texture of the decoders' device, which has multithread protection on, and a kernel
@@ -371,17 +374,17 @@ impl Importer for D3d12Importer {
     fn import(&self, device: &wgpu::Device, surface: &dyn GpuSurface) -> Option<Imported> {
         let pic = surface.as_any().downcast_ref::<SharedPicture>()?;
         let slot = pic.slot.as_ref()?;
-        let raw = d3d12_device(device)?;
-        let key = raw.as_raw() as usize;
+        let key = device_key(device)?;
         let mut cache = slot.imported.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((k, im)) = cache.as_ref()
+        if let Some((k, _, im)) = cache.as_ref()
             && *k == key
         {
             return Some(im.clone());
         }
+        let raw = d3d12_device(device)?;
         match open(device, &raw, slot) {
             Ok(im) => {
-                *cache = Some((key, im.clone()));
+                *cache = Some((key, device.clone(), im.clone()));
                 Some(im)
             }
             Err(e) => {
@@ -390,6 +393,14 @@ impl Importer for D3d12Importer {
             }
         }
     }
+}
+
+/// What tells wgpu devices apart: the address of wgpu's own device object, unique while the
+/// device is alive (None on another backend).
+fn device_key(device: &wgpu::Device) -> Option<usize> {
+    // SAFETY: only the address of the hal device is read; the guard is dropped at once.
+    let hal = unsafe { device.as_hal::<wgpu::hal::api::Dx12>() }?;
+    Some(&*hal as *const wgpu::hal::dx12::Device as usize)
 }
 
 /// wgpu's Direct3D 12 device (None on another backend).
@@ -438,26 +449,15 @@ fn open(device: &wgpu::Device, raw: &ID3D12Device, slot: &Slot) -> Result<Import
         usage: wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
     };
-    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    // (no error scope: scopes are per device, and one pushed here while another thread has one
+    // open on the same device makes wgpu panic when they are popped; what wgpu validates here,
+    // the format and its feature, was checked above)
     // SAFETY: `hal` was made on this device's Direct3D 12 device (`raw`) from a resource matching
     // `desc`, and holds initialised data (decoded pictures are written before they are handed
     // out); a just-opened shared resource is in the COMMON state, which is what
     // `UNINITIALIZED` maps to.
     let texture = unsafe { device.create_texture_from_hal::<wgpu::hal::api::Dx12>(hal, &desc, wgpu::TextureUses::UNINITIALIZED) };
-    if let Some(e) = pop_error(scope) {
-        return Err(format!("wgpu refused the shared texture: {e}"));
-    }
     Ok(Imported { texture, luma, chroma, code_scale })
-}
-
-/// The error of the innermost error scope (wgpu's native scopes resolve at once).
-fn pop_error(scope: wgpu::ErrorScopeGuard) -> Option<wgpu::Error> {
-    let mut fut = std::pin::pin!(scope.pop());
-    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-    match fut.as_mut().poll(&mut cx) {
-        std::task::Poll::Ready(e) => e,
-        std::task::Poll::Pending => None,
-    }
 }
 
 /// The adapter of a Direct3D 11 device.
@@ -494,12 +494,8 @@ pub fn enable(device: &wgpu::Device) -> Result<(), String> {
     // a test picture all the way: a pool texture opened on the device and viewed by plane
     let slot = new_slot(&dev.device, 64, 64, DXGI_FORMAT_NV12)?;
     let im = open(device, &raw, &slot)?;
-    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let _y = im.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(im.luma), aspect: wgpu::TextureAspect::Plane0, ..Default::default() });
     let _c = im.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(im.chroma), aspect: wgpu::TextureAspect::Plane1, ..Default::default() });
-    if let Some(e) = pop_error(scope) {
-        return Err(format!("wgpu refused the planes of a shared texture: {e}"));
-    }
     filmcraft_gpu::external::set_importer(Some(Arc::new(D3d12Importer)));
     ENABLED.store(true, Ordering::Relaxed);
     Ok(())

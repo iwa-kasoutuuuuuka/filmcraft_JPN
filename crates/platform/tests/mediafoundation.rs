@@ -330,6 +330,10 @@ fn hevc_2160p_decodes_bit_exact_with_the_software_decoder() {
     assert_same("hevc 2160p", &a, &decode_all(software(&s).as_mut(), &s.samples));
 }
 
+/// Held by the tests that build compositors: `GpuCompositor::new` pushes and pops a wgpu error
+/// scope, and two pushed at once on one device make wgpu panic when they are popped.
+static COMPOSITOR: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// The compositor's device for the GPU-picture tests: wgpu on Direct3D 12 (a discrete adapter
 /// first) with the features GPU pictures use. None (skipped): no such adapter.
 fn d3d12_device() -> Option<(wgpu::Device, wgpu::Queue)> {
@@ -351,6 +355,7 @@ fn d3d12_device() -> Option<(wgpu::Device, wgpu::Queue)> {
 #[test]
 fn gpu_pictures_are_the_software_decoders_and_composite_the_same() {
     use filmcraft_frame::PixelData;
+    let _one = COMPOSITOR.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some((device, queue)) = d3d12_device() else {
         eprintln!("no Direct3D 12 adapter: skipped");
         return;
@@ -396,5 +401,58 @@ fn gpu_pictures_are_the_software_decoders_and_composite_the_same() {
         let (x, y) = (draw(&a.frame), draw(&b.frame));
         let max = x.iter().zip(&y).map(|(p, q)| p.abs_diff(*q)).max().unwrap_or(0);
         assert_eq!(max, 0, "pts {}: the GPU picture composites differently (max diff {max})", a.pts);
+    }
+}
+
+/// A second compositor device (the app's export renderer, a bench's next scenario) gets pool
+/// textures that were opened on the first one: each must be opened again on the new device. Every
+/// wgpu device of an adapter shares one `ID3D12Device`, so a cache keyed by it handed the first
+/// device's texture to the second, and wgpu panicked ("Cannot get TextureViewId").
+#[test]
+fn pictures_composite_on_a_second_device() {
+    let _one = COMPOSITOR.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some((first, _)) = d3d12_device() else {
+        eprintln!("no Direct3D 12 adapter: skipped");
+        return;
+    };
+    let s = stream(640, 360, 24);
+    if hardware(&s).is_none() || filmcraft_platform::enable_gpu_frames(&first).is_err() {
+        eprintln!("GPU pictures unavailable here: skipped");
+        return;
+    }
+    let draw = |device: &wgpu::Device, queue: &wgpu::Queue, rounds: usize| -> Vec<Vec<u8>> {
+        let mut c = filmcraft_gpu::GpuCompositor::new(device, queue);
+        let mut images = Vec::new();
+        for _ in 0..rounds {
+            // decoded anew each round: the pool's textures are reused
+            for f in decode_all(&mut hardware(&s).expect("a decoder"), &s.samples).iter().step_by(5) {
+                assert!(f.frame.is_gpu());
+                let plan = filmcraft_render::plan::FramePlan::Layers {
+                    color: Default::default(),
+                    width: 320,
+                    height: 180,
+                    layers: vec![filmcraft_render::plan::PlanLayer::new(
+                        std::sync::Arc::new(f.frame.clone()),
+                        filmcraft_geom::Affine::scale(0.5, 0.5),
+                        1.0,
+                        filmcraft_render::Blend::Normal,
+                    )],
+                };
+                c.composite(&plan);
+                images.push(c.read_output().expect("read-back").2);
+            }
+        }
+        images
+    };
+    let (d1, q1) = d3d12_device().expect("device");
+    let a = draw(&d1, &q1, 2);
+    for round in 0..2 {
+        let instance = wgpu::Instance::default();
+        let adapters = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::DX12));
+        let adapter = filmcraft_gpu::external::pick_adapter(&adapters).expect("adapter");
+        let desc = wgpu::DeviceDescriptor { required_features: filmcraft_gpu::external::wanted_features(adapter.features()), ..Default::default() };
+        let (d2, q2) = pollster::block_on(adapter.request_device(&desc)).expect("a second device");
+        filmcraft_platform::enable_gpu_frames(&d2).expect("GPU pictures on the second device");
+        assert!(draw(&d2, &q2, 2) == a, "round {round}: the second device composites the same pictures");
     }
 }
