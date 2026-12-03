@@ -29,6 +29,7 @@ filmcraft-ogg = { path = "crates/ogg" }
 filmcraft-riff = { path = "crates/riff" }
 filmcraft-h264 = { path = "crates/h264" }
 filmcraft-hevc = { path = "crates/hevc" }
+filmcraft-hevcenc = { path = "crates/hevcenc" }
 filmcraft-vp9 = { path = "crates/vp9" }
 filmcraft-prores = { path = "crates/prores" }
 filmcraft-dnx = { path = "crates/dnx" }
@@ -100,6 +101,9 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.filmcraft-hevc]
+opt-level = 3
+
+[profile.dev.package.filmcraft-hevcenc]
 opt-level = 3
 
 [profile.dev.package.filmcraft-prores]

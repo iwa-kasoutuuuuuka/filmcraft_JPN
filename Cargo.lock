@@ -2137,6 +2137,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "filmcraft-hevcenc"
+version = "0.2.0"
+dependencies = [
+ "filmcraft-bitstream",
+ "filmcraft-hevc",
+ "filmcraft-testkit",
+ "rayon",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "filmcraft-interchange"
 version = "0.2.0"
 dependencies = [
