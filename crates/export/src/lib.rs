@@ -741,8 +741,19 @@ impl AudioEncoder for AacEncoder {
     }
 }
 
+/// The AAC bitrate (b/s) for `kbps` at `sample_rate` and `channels`: within what one 1024-sample
+/// frame can carry (6144 bits per channel, ISO/IEC 14496-3 §4.5.3.2), so low-rate sequences
+/// (16 kHz phone audio, 22.05 kHz voice memos) still encode at the preset's bitrate or as near
+/// it as AAC allows instead of failing the export.
+fn aac_bitrate(sample_rate: u32, channels: u32, kbps: u32) -> u32 {
+    let ch = u64::from(channels.max(1));
+    let max = (6144 * ch * u64::from(sample_rate) / 1024).min(u64::from(u32::MAX)) as u32;
+    let min = (1000 * ch).min(u64::from(u32::MAX)) as u32;
+    (kbps.clamp(32, 512) * 1000).min(max).max(min)
+}
+
 fn aac_factory(_format: Format, sample_rate: u32, channels: u32, s: &ExportSettings) -> Option<Result<Box<dyn AudioEncoder>>> {
-    let bps = s.audio.bitrate_kbps.clamp(32, 512) * 1000;
+    let bps = aac_bitrate(sample_rate, channels, s.audio.bitrate_kbps);
     Some(
         filmcraft_aac::Encoder::new(filmcraft_aac::EncoderConfig::cbr(sample_rate, channels as usize, bps))
             .map(|enc| Box::new(AacEncoder { enc, rate: sample_rate, channels }) as Box<dyn AudioEncoder>)
