@@ -27,6 +27,7 @@ mod intra;
 mod nal;
 mod params;
 mod picture;
+mod rc;
 mod residual;
 #[allow(dead_code)] // the full table file generated from the specification
 mod spec_tables;
@@ -64,6 +65,8 @@ pub const MAX_KEYINT: u32 = 10_000;
 pub enum RateControl {
     /// One QP for every picture (P pictures + 2).
     Qp(u8),
+    /// One-pass average bitrate (kbps).
+    Bitrate { kbps: u32 },
 }
 
 /// How packets are framed.
@@ -138,9 +141,10 @@ impl EncoderConfig {
         if self.keyint == 0 || self.keyint > MAX_KEYINT {
             return Err(Error::Config(format!("keyframe interval {} (1..={MAX_KEYINT})", self.keyint)));
         }
-        let RateControl::Qp(qp) = self.rate;
-        if qp > 51 {
-            return Err(Error::Config(format!("QP {qp} (0..=51)")));
+        match self.rate {
+            RateControl::Qp(qp) if qp > 51 => return Err(Error::Config(format!("QP {qp} (0..=51)"))),
+            RateControl::Bitrate { kbps: 0 } => return Err(Error::Config("bitrate 0 kbps".into())),
+            _ => {}
         }
         Ok(())
     }
@@ -199,6 +203,7 @@ pub struct Encoder {
     /// POC of the next picture (0 at each IDR).
     poc: u32,
     broken: bool,
+    rc: Option<rc::RateCtl>,
     /// Sum of squared errors of the reconstructions (Y, Cb, Cr) and the sample counts, for PSNR.
     sse: [u64; 3],
     samples: [u64; 3],
@@ -209,7 +214,11 @@ impl Encoder {
         cfg.check()?;
         let params = cfg.stream_params();
         let sets = [params::vps(&params), params::sps(&params), params::pps(&params)];
-        Ok(Encoder { cfg: cfg.clone(), params, sets, reference: None, frame: 0, poc: 0, broken: false, sse: [0; 3], samples: [0; 3] })
+        let rc = match cfg.rate {
+            RateControl::Bitrate { kbps } => Some(rc::RateCtl::new(kbps, cfg.fps_num as f64 / cfg.fps_den.max(1) as f64, cfg.width as f64 * cfg.height as f64)),
+            RateControl::Qp(_) => None,
+        };
+        Ok(Encoder { cfg: cfg.clone(), params, sets, reference: None, frame: 0, poc: 0, broken: false, rc, sse: [0; 3], samples: [0; 3] })
     }
 
     pub fn config(&self) -> &EncoderConfig {
@@ -259,11 +268,25 @@ impl Encoder {
         if key {
             self.poc = 0;
         }
-        let RateControl::Qp(base) = self.cfg.rate;
-        let qp = if key { base as i32 } else { (base as i32 + 2).min(51) };
+        let qp = match (self.cfg.rate, &self.rc) {
+            (_, Some(rc)) => rc.qp(key),
+            (RateControl::Qp(base), None) => {
+                if key {
+                    base as i32
+                } else {
+                    (base as i32 + 2).min(51)
+                }
+            }
+            (RateControl::Bitrate { .. }, None) => 30,
+        };
         let r = catch_unwind(AssertUnwindSafe(|| self.encode_picture(f, key, qp)));
         match r {
-            Ok(p) => Ok(p),
+            Ok(p) => {
+                if let Some(rc) = self.rc.as_mut() {
+                    rc.update(key, qp, p.data.len() as f64 * 8.0);
+                }
+                Ok(p)
+            }
             Err(e) => {
                 self.broken = true;
                 let msg = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_else(|| "panic".into());

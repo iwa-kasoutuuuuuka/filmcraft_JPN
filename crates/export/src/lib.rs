@@ -18,6 +18,7 @@ use std::io::Write;
 
 mod audio_out;
 mod av1_out;
+mod hevc_out;
 pub mod hw;
 mod job;
 mod mkv_out;
@@ -66,8 +67,8 @@ pub enum Format {
     #[serde(rename = "h264", alias = "H264")]
     H264,
     /// MPEG-4 (or QuickTime), HEVC (H.265) Main video + AAC audio. Encoded by an OS hardware
-    /// encoder: FilmCraft has no HEVC encoder of its own yet, so the format is [`available`] only
-    /// where the system has one (Windows: Media Foundation).
+    /// encoder where the system has one (Windows: Media Foundation), otherwise by FilmCraft's own
+    /// software encoder (`filmcraft-hevcenc`, Main 8-bit).
     #[serde(rename = "hevc", alias = "Hevc")]
     Hevc,
     /// MPEG-4, AV1 video (rav1e, 8-bit 4:2:0) + AAC audio.
@@ -623,7 +624,7 @@ pub type AudioEncoderFactory = fn(format: Format, sample_rate: u32, channels: u3
 
 fn video_factories() -> &'static RwLock<Vec<EncoderFactory>> {
     static F: OnceLock<RwLock<Vec<EncoderFactory>>> = OnceLock::new();
-    F.get_or_init(|| RwLock::new(vec![h264_factory, av1_out::av1_factory, prores_factory, dnx_factory, mjpeg_factory]))
+    F.get_or_init(|| RwLock::new(vec![h264_factory, hevc_out::hevc_factory, av1_out::av1_factory, prores_factory, dnx_factory, mjpeg_factory]))
 }
 fn audio_factories() -> &'static RwLock<Vec<AudioEncoderFactory>> {
     static F: OnceLock<RwLock<Vec<AudioEncoderFactory>>> = OnceLock::new();
@@ -668,13 +669,15 @@ pub fn register_audio_encoder(f: AudioEncoderFactory) {
     audio_factories().write().unwrap_or_else(|e| e.into_inner()).insert(0, f);
 }
 
-/// Whether a format can currently be exported. Every [`Format`] has a built-in encoder except HEVC,
-/// which needs a registered (hardware) encoder: asked once (per set of registered encoders and
-/// state of the hardware encoding switch) by creating one.
+/// Whether a format can currently be exported: every [`Format`] has a built-in encoder (HEVC uses
+/// a hardware encoder where one is registered and FilmCraft's software encoder otherwise).
 pub fn available(format: Format) -> bool {
-    if format != Format::Hevc {
-        return Format::ALL.contains(&format);
-    }
+    Format::ALL.contains(&format)
+}
+
+/// Whether HEVC exports would use a hardware (OS) encoder now: asked once per set of registered
+/// encoders and state of the hardware encoding switch, by creating one.
+pub fn hevc_hardware_available() -> bool {
     static PROBED: Mutex<Option<((usize, bool), bool)>> = Mutex::new(None);
     let factories: Vec<EncoderFactory> = video_factories().read().unwrap_or_else(|e| e.into_inner()).clone();
     let key = (factories.len(), hw::hardware_encoding());
@@ -685,7 +688,7 @@ pub fn available(format: Format) -> bool {
         return v;
     }
     let s = ExportSettings { format: Format::Hevc, ..Default::default() };
-    let v = factories.iter().any(|f| matches!(f(Format::Hevc, 1280, 720, FrameRate::FPS_30, &s), Some(Ok(_))));
+    let v = factories.iter().any(|f| matches!(f(Format::Hevc, 1280, 720, FrameRate::FPS_30, &s), Some(Ok(e)) if e.is_hardware()));
     *probed = Some((key, v));
     v
 }
@@ -1515,4 +1518,5 @@ mod mxf_tests;
 
 #[cfg(test)]
 mod av1_tests;
-
+#[cfg(test)]
+mod hevc_tests;

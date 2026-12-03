@@ -24,7 +24,7 @@ as an external test oracle (`tests/oracle.rs`).
 | Inter | merge (spatial and zero candidates, `MaxNumMergeCand` 3), skip, AMVP with quarter-sample motion; one reference picture |
 | Entropy coding | CABAC for every syntax element |
 | In-loop filter | deblocking (8.7.2) on CU edges, one QP per picture |
-| Rate control | fixed QP (P pictures QP + 2) |
+| Rate control | fixed QP, or one-pass average bitrate (per-picture QP from a rate model per picture type, corrected by the bits spent against the budget) |
 | Off | AMP, SAO, PCM, scaling lists, transform skip, sign data hiding, TMVP, tiles / WPP, weighted prediction, `cu_qp_delta` |
 | Signalling | VUI colour description (H.273 code points, full / limited range), sample aspect ratio, timing |
 | Output | 4-byte length-prefixed NAL units (MP4 / MOV samples, parameter sets for `hvcC`) or Annex B |
@@ -58,6 +58,10 @@ Per CTB the encoder runs a rate-distortion search and then writes the decisions:
 7. **Deblocking.** After the last CTB the whole reconstruction is deblocked as 8.7.2 specifies
    (bS from intra / coded luma / motion, the luma strong / weak filters, chroma where bS is 2);
    intra prediction inside the picture uses the unfiltered samples, as in the decoder.
+8. **Rate control.** `RateControl::Bitrate` picks each picture's QP from
+   `bits = c · 2^(−(QP − 12) / 6)` (one `c` per picture type, updated after every picture), with
+   the target corrected by the overspend so far over about a second; QP steps between P pictures
+   are bounded.
 
 Each piece is checked against the specification by decoding: every test stream is decoded by
 FilmCraft's own HEVC decoder (`filmcraft-hevc`, dev-dependency) and must reproduce the encoder's
@@ -72,5 +76,5 @@ bug becomes `Error::Encoder` and the encoder refuses further work. Hostile-setti
 
 ## Not yet
 
-Rate control, SAO, B pictures, Main 10, RQT transform splits and NxN intra, AMP, rate-distortion optimised
+SAO, B pictures, Main 10, RQT transform splits and NxN intra, AMP, rate-distortion optimised
 quantisation, WPP / slice-parallel encoding (one picture is encoded on one thread today).

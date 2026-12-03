@@ -180,6 +180,26 @@ fn hostile_settings_are_errors() {
     }
 }
 
+/// Bitrate mode follows the target: two targets give sizes near each, the higher one better
+/// quality.
+#[test]
+fn bitrate_mode_follows_the_target() {
+    let (w, h, frames) = (128usize, 72usize, 50usize);
+    let run = |kbps: u32| {
+        let mut cfg = EncoderConfig::new(w as u32, h as u32, 25, 1);
+        cfg.rate = RateControl::Bitrate { kbps };
+        cfg.keyint = 25;
+        let (stream, _, enc, _) = encode(&cfg, frames);
+        (stream.len() as f64 * 8.0 / (frames as f64 / 25.0) / 1000.0, enc.psnr()[0])
+    };
+    let (lo, plo) = run(40);
+    let (hi, phi) = run(120);
+    eprintln!("40 kbps → {lo:.0} kbps ({plo:.1} dB), 120 kbps → {hi:.0} kbps ({phi:.1} dB)");
+    assert!(lo < 40.0 * 1.35 && lo > 40.0 * 0.5, "{lo:.0}");
+    assert!(hi < 120.0 * 1.35 && hi > 120.0 * 0.5, "{hi:.0}");
+    assert!(phi > plo);
+}
+
 /// With the deblocking filter on, our decoder (which filters too) still reproduces the
 /// reconstruction exactly, I and P pictures, at a coarse QP where edges get filtered.
 #[test]

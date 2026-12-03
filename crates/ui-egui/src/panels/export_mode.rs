@@ -761,7 +761,9 @@ fn video_section(ui: &mut egui::Ui, reg: &mut Reg, s: &mut ExportSettings, t: &T
                 ui.label(egui::RichText::new("Main").size(12.0));
             });
             row(ui, t, "Performance", |ui| {
-                ui.label(egui::RichText::new(crate::i18n::tr_export("Hardware Encoding")).size(12.0));
+                // the OS encoder where there is one, FilmCraft's software encoder otherwise
+                let hw = s.hardware_encoding && filmcraft_engine::export::hevc_hardware_available();
+                ui.label(egui::RichText::new(crate::i18n::tr_export(if hw { "Hardware Encoding" } else { "Software Encoding" })).size(12.0));
             });
             delivery_bitrate_rows(ui, reg, s, t, &[BitrateMode::Cbr, BitrateMode::Vbr1Pass]);
         }

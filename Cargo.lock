@@ -2013,6 +2013,7 @@ dependencies = [
  "filmcraft-frame",
  "filmcraft-geom",
  "filmcraft-h264enc",
+ "filmcraft-hevcenc",
  "filmcraft-isobmff",
  "filmcraft-matroska",
  "filmcraft-media",
