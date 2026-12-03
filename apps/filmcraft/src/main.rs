@@ -50,6 +50,28 @@ fn app_icon() -> egui::IconData {
 /// The registration is a statement of its own, never an argument of the log line: `log::info!`
 /// does not evaluate its arguments when that level is off (and no logger is installed by
 /// default), so `log::info!("{:?}", register())` registers nothing.
+/// The wgpu device the window and the GPU compositor share: the adapter
+/// [`filmcraft_gpu::external::pick_adapter`] picks (a discrete GPU, on Direct3D 12 where it can),
+/// with the optional features hardware-decoded GPU pictures need when the adapter has them.
+fn wgpu_options() -> eframe::egui_wgpu::WgpuConfiguration {
+    let mut c = eframe::egui_wgpu::WgpuConfiguration::default();
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(n) = &mut c.wgpu_setup {
+        // (WGPU_BACKEND / WGPU_ADAPTER_NAME in the environment still choose, as before)
+        if std::env::var_os("WGPU_BACKEND").is_none() && std::env::var_os("WGPU_ADAPTER_NAME").is_none() {
+            n.native_adapter_selector = Some(std::sync::Arc::new(|adapters: &[eframe::wgpu::Adapter], _| {
+                filmcraft_gpu::external::pick_adapter(adapters).ok_or_else(|| "no graphics adapter".to_string())
+            }));
+        }
+        let base = n.device_descriptor.clone();
+        n.device_descriptor = std::sync::Arc::new(move |adapter| {
+            let mut d = base(adapter);
+            d.required_features |= filmcraft_gpu::external::wanted_features(adapter.features());
+            d
+        });
+    }
+    c
+}
+
 fn register_hardware_decoders() -> filmcraft_platform::Availability {
     let availability = filmcraft_platform::register();
     log::info!("hardware decoding: {availability:?}");
@@ -111,6 +133,7 @@ fn main() -> eframe::Result {
             // Wayland matches the window to `packaging/linux/ai.storyteller.filmcraft.desktop`.
             .with_app_id(APP_ID),
         event_loop_builder: agent_event_loop(control_port.is_some()),
+        wgpu_options: wgpu_options(),
         ..Default::default()
     };
     let started = eframe::run_native(
@@ -168,7 +191,14 @@ fn main() -> eframe::Result {
             if let Some(rs) = cc.wgpu_render_state.clone()
                 && std::env::var_os("FILMCRAFT_CPU_COMPOSITE").is_none()
             {
-                app.set_wgpu(rs);
+                app.set_wgpu(rs.clone());
+                // hardware-decoded pictures straight to the compositor (Windows, Direct3D 12)
+                if app.gpu.is_some() {
+                    match filmcraft_platform::enable_gpu_frames(&rs.device) {
+                        Ok(()) => log::info!("hardware-decoded pictures go to the GPU compositor without a read-back"),
+                        Err(why) => log::info!("hardware-decoded pictures are read back ({why})"),
+                    }
+                }
             }
             if let Some(out) = audio::CpalOut::new() {
                 // Settings ▸ Audio Hardware is applied on the first frame (`apply_prefs`)

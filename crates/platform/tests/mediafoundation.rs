@@ -329,3 +329,72 @@ fn hevc_2160p_decodes_bit_exact_with_the_software_decoder() {
     assert_eq!(a.len(), 24);
     assert_same("hevc 2160p", &a, &decode_all(software(&s).as_mut(), &s.samples));
 }
+
+/// The compositor's device for the GPU-picture tests: wgpu on Direct3D 12 (a discrete adapter
+/// first) with the features GPU pictures use. None (skipped): no such adapter.
+fn d3d12_device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    static SHARED: std::sync::OnceLock<Option<(wgpu::Device, wgpu::Queue)>> = std::sync::OnceLock::new();
+    SHARED
+        .get_or_init(|| {
+            let instance = wgpu::Instance::default();
+            let adapters = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::DX12));
+            let adapter = filmcraft_gpu::external::pick_adapter(&adapters)?;
+            let desc = wgpu::DeviceDescriptor { required_features: filmcraft_gpu::external::wanted_features(adapter.features()), ..Default::default() };
+            pollster::block_on(adapter.request_device(&desc)).ok()
+        })
+        .clone()
+}
+
+/// With GPU pictures on, the hardware decoder hands out shared textures ([`PixelData::Gpu`]) whose
+/// read-back is exactly the software decoder's picture, through seeks; and the compositor drawing
+/// them from the GPU gives the same image as drawing the software decoder's planes.
+#[test]
+fn gpu_pictures_are_the_software_decoders_and_composite_the_same() {
+    use filmcraft_frame::PixelData;
+    let Some((device, queue)) = d3d12_device() else {
+        eprintln!("no Direct3D 12 adapter: skipped");
+        return;
+    };
+    let s = stream(1280, 720, 30);
+    if hardware(&s).is_none() {
+        return;
+    }
+    if let Err(why) = filmcraft_platform::enable_gpu_frames(&device) {
+        eprintln!("GPU pictures unavailable here ({why}): skipped");
+        return;
+    }
+    let mut hw = hardware(&s).expect("a decoder");
+    let out = decode_all(&mut hw, &s.samples);
+    let reference = decode_all(software(&s).as_mut(), &s.samples);
+    assert!(out.iter().all(|f| f.frame.is_gpu()), "every picture stays on the GPU");
+    assert_same("GPU pictures", &out, &reference);
+    for k in (0..s.samples.len()).filter(|&i| s.sync[i]).skip(1) {
+        hw.reset();
+        assert_same(&format!("GPU pictures after a seek to {k}"), &decode_all(&mut hw, &s.samples[k..]), &decode_all(software(&s).as_mut(), &s.samples[k..]));
+    }
+
+    // composited: the shared texture sampled in place = the software planes uploaded
+    let mut c = filmcraft_gpu::GpuCompositor::new(&device, &queue);
+    let mut draw = |f: &filmcraft_frame::VideoFrame| {
+        let plan = filmcraft_render::plan::FramePlan::Layers {
+            color: Default::default(),
+            width: 640,
+            height: 360,
+            layers: vec![filmcraft_render::plan::PlanLayer::new(
+                std::sync::Arc::new(f.clone()),
+                filmcraft_geom::Affine::scale(0.5, 0.5),
+                1.0,
+                filmcraft_render::Blend::Normal,
+            )],
+        };
+        c.composite(&plan);
+        c.read_output().expect("read-back").2
+    };
+    let fresh = decode_all(&mut hardware(&s).expect("a decoder"), &s.samples);
+    for (a, b) in fresh.iter().zip(&reference).step_by(7) {
+        assert!(matches!(a.frame.data, PixelData::Gpu(_)));
+        let (x, y) = (draw(&a.frame), draw(&b.frame));
+        let max = x.iter().zip(&y).map(|(p, q)| p.abs_diff(*q)).max().unwrap_or(0);
+        assert_eq!(max, 0, "pts {}: the GPU picture composites differently (max diff {max})", a.pts);
+    }
+}

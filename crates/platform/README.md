@@ -31,6 +31,16 @@ let availability = filmcraft_platform::register(); // Available("VideoToolbox") 
   (`IMF2DBuffer2::Lock2DSize`) into planar `Yuv8` / `Yuv16`, cropped to the output rectangle. A
   transform that accepts the stream but returns system-memory pictures is decoding in software:
   that is reported as a failure, so our own decoder takes over.
+- **Windows: GPU pictures for the compositor** (`d3dshare.rs`). When the app's compositor runs on
+  wgpu / Direct3D 12 on the decoders' adapter, `enable_gpu_frames(&device)` makes Media Foundation
+  copy each picture's output rectangle on the GPU into a pooled *shared* NV12 / P010 texture
+  (`CopySubresourceRegion` + an event query, handed out a few pictures later as the read-back ring
+  did) and return it as `PixelData::Gpu`. The compositor opens the shared texture on its own
+  device once per pool texture (`OpenSharedHandle` → `create_texture_from_hal`) and samples the two
+  planes in place; nothing goes through system memory. Consumers that need pixels in memory read
+  the picture back once (`VideoFrame::cpu`). Off with `FILMCRAFT_GPU_FRAMES=0`; on another backend
+  or adapter, without NV12 textures, or when the 1.5 GB pool is full, pictures are read back as
+  before. ADR 0001 amendment 3.
 - **`locale`** (`locale.rs`): the operating system's display language as a BCP 47 tag, for the UI's
   "Auto" language (`GetUserDefaultUILanguage` on Windows, the POSIX locale variables elsewhere;
   None for a macOS app started from the Finder).

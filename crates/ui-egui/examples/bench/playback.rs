@@ -110,12 +110,26 @@ pub struct Display {
 impl Display {
     pub fn new(gpu: bool) -> Self {
         let gpu = if gpu {
+            // the app's device: the adapter it picks, the features GPU pictures need, and
+            // hardware-decoded pictures shared with the compositor where the system allows
+            // (`FILMCRAFT_GPU_FRAMES=0` reads them back instead, for comparisons)
             let instance = eframe::wgpu::Instance::default();
-            let adapter = pollster::block_on(instance.request_adapter(&eframe::wgpu::RequestAdapterOptions::default())).ok();
-            adapter.and_then(|a| pollster::block_on(a.request_device(&eframe::wgpu::DeviceDescriptor::default())).ok()).map(|(d, q)| {
-                let c = filmcraft_gpu::GpuCompositor::new(&d, &q);
-                (c, d)
-            })
+            let adapters = pollster::block_on(instance.enumerate_adapters(eframe::wgpu::Backends::all()));
+            let adapter = filmcraft_gpu::external::pick_adapter(&adapters);
+            adapter
+                .and_then(|a| {
+                    let desc =
+                        eframe::wgpu::DeviceDescriptor { required_features: filmcraft_gpu::external::wanted_features(a.features()), ..Default::default() };
+                    pollster::block_on(a.request_device(&desc)).ok()
+                })
+                .map(|(d, q)| {
+                    let c = filmcraft_gpu::GpuCompositor::new(&d, &q);
+                    match filmcraft_platform::enable_gpu_frames(&d) {
+                        Ok(()) => eprintln!("  hardware-decoded pictures: shared with the compositor (GPU pictures)"),
+                        Err(why) => eprintln!("  hardware-decoded pictures: read back ({why})"),
+                    }
+                    (c, d)
+                })
         } else {
             None
         };

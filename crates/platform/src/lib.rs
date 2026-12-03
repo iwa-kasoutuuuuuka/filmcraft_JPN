@@ -21,6 +21,11 @@
 //! Pictures are the software decoder's: same planes (bit-exact on the parity fixtures), colour,
 //! pixel aspect, pts and presentation order, so the two are interchangeable.
 //!
+//! On Windows the decoded pictures can also stay on the GPU: [`enable_gpu_frames`] (called by the
+//! app with the compositor's wgpu device) makes Media Foundation hand out shared Direct3D textures
+//! ([`filmcraft_frame::PixelData::Gpu`]) that the compositor samples where they are
+//! ([`d3dshare`]), instead of reading every picture back into system memory and uploading it again.
+//!
 //! On Windows, [`register`] also puts Media Foundation hardware encoders (the GPU's media engine)
 //! in front of ours for MP4 / MOV exports (`filmcraft_export::register_encoder`; Export ▸
 //! Performance, `filmcraft_export::hw`): H.264, and HEVC, which has no encoder of our own. They
@@ -42,6 +47,9 @@
 
 pub mod audio_plugins;
 pub mod cputime;
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub mod d3dshare;
 pub mod hybrid;
 pub mod locale;
 #[cfg(windows)]
@@ -90,6 +98,21 @@ pub fn register() -> Availability {
     #[cfg(not(any(target_os = "macos", windows)))]
     {
         Availability::Unavailable("no hardware video decoder for this system yet")
+    }
+}
+
+/// Hand hardware-decoded pictures to the GPU compositor on `device` without copying them through
+/// system memory (Windows with wgpu on Direct3D 12; see [`d3dshare`]). Call once the device exists,
+/// before media is opened. `Err` (why): pictures are read back as before; nothing else changes.
+pub fn enable_gpu_frames(device: &wgpu::Device) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        d3dshare::enable(device)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = device;
+        Err("GPU pictures are implemented for Windows (Media Foundation) only".into())
     }
 }
 
