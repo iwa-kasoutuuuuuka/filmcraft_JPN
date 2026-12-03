@@ -19,6 +19,9 @@ writing them is `crates/format` (`filmcraft-format`); the engine's `file.*` comm
 - `project` is the serialized `filmcraft_project::Project` (bins, media clips, sequences, tracks,
   clips, effects, keyframes, markers). Media is referenced by path, never embedded.
 - Files are written compact (no indentation). A 2,000-clip project is about 1.4 MB.
+- Item metadata (`ProjectItem::metadata`) is a free-form string map. Features may keep their own
+  fields there without a schema change: Generate Narration records each WAV item's voice in
+  `Narration Credit` and `Narration Voice` (see [narration.md](narration.md#credits-in-the-video-and-the-description)).
 
 ### Schema history
 
@@ -93,6 +96,17 @@ one. If a step fails, the temp file is removed and the old file is untouched.
 | `file.open {path}` | File ▸ Open Project… (⌘O) | returns `{schemaVersion, migrated}` |
 
 In the UI, Save / Save As / Save a Copy without a `path` show a file dialog.
+
+### Saved with an export (agents and scripts)
+
+Headless sessions (`filmcraft-cli`, its MCP server) save the project after every successful export
+(`Session::save_project_on_export`, `crates/engine/src/agent_project.rs`): to the export's
+`projectPath`, else the project's own file, else `<video name>.fcproj` beside the video (numbered,
+never overwriting an existing file). Relative media paths are made absolute and media in the OS
+temp folder is copied into `<project name> Media/` beside the project. The export commands take
+`saveProject: bool` and `projectPath: str` and return `project` / `collectedMedia` or
+`projectError`. The desktop app does this only when a command asks for it. See
+[agents.md](agents.md#project-file-with-every-export).
 
 ## Auto Save
 
