@@ -270,3 +270,62 @@ fn a_file_decodes_like_the_software_decoder() {
     assert!(filmcraft_platform::mediafoundation_factory(&s.entry).is_some(), "the factory takes it");
     assert_same("file", &decode_all(&mut hw, &s.samples), &decode_all(software(&s).as_mut(), &s.samples));
 }
+
+/// x264 / x265 streams made by ffmpeg (`common::FIXTURES`: H.264 High, HEVC Main with open GOPs,
+/// HEVC Main 10; B-frames, cropping, several GOPs) decode in hardware to exactly the software
+/// decoders' pictures, through seeks and resets. A fixture whose codec this machine cannot decode
+/// in hardware (HEVC without the HEVC Video Extensions) is skipped with a note; so is the test
+/// without ffmpeg.
+#[test]
+fn ffmpeg_streams_decode_bit_exact_with_the_software_decoders() {
+    let ff = filmcraft_testkit::require_ffmpeg!();
+    for (name, _) in FIXTURES {
+        let Some(path) = named(&ff, name) else { continue };
+        let s = read_stream(&path);
+        let Some(mut hw) = hardware(&s) else { continue };
+        let a = decode_all(&mut hw, &s.samples);
+        let b = decode_all(software(&s).as_mut(), &s.samples);
+        assert!(a.len() >= 60, "{name}: {} pictures", a.len());
+        assert_same(name, &a, &b);
+        // seek to each later key picture (reset), decode a stretch, flush mid-stream
+        let syncs: Vec<usize> = (1..s.samples.len()).filter(|&i| s.sync[i]).collect();
+        assert!(!syncs.is_empty(), "{name}: more than one GOP");
+        for &k in syncs.iter().rev() {
+            let end = (k + 17).min(s.samples.len());
+            hw.reset();
+            let mut sw = software(&s);
+            assert_same(&format!("{name} from sample {k}"), &decode_all(&mut hw, &s.samples[k..end]), &decode_all(sw.as_mut(), &s.samples[k..end]));
+        }
+        hw.reset();
+        assert_same(&format!("{name} after resets"), &decode_all(&mut hw, &s.samples), &b);
+        eprintln!("{name}: {} pictures bit-exact in hardware ({})", a.len(), hw.name());
+    }
+}
+
+/// A 4K HEVC Main stream (the size the hardware path is for) decodes bit-exact in hardware.
+#[test]
+fn hevc_2160p_decodes_bit_exact_with_the_software_decoder() {
+    let ff = filmcraft_testkit::require_ffmpeg!();
+    let args = [
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=s=3840x2160:r=24:d=1,noise=alls=8:allf=t",
+        "-c:v",
+        "libx265",
+        "-preset",
+        "ultrafast",
+        "-tag:v",
+        "hvc1",
+        "-x265-params",
+        "log-level=error:bframes=3:keyint=12:min-keyint=12:scenecut=0",
+        "-pix_fmt",
+        "yuv420p",
+    ];
+    let Some(path) = fixture(&ff, "hevc_2160.mp4", &args) else { return };
+    let s = read_stream(&path);
+    let Some(mut hw) = hardware(&s) else { return };
+    let a = decode_all(&mut hw, &s.samples);
+    assert_eq!(a.len(), 24);
+    assert_same("hevc 2160p", &a, &decode_all(software(&s).as_mut(), &s.samples));
+}
