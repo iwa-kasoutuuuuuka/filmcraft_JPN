@@ -1,0 +1,18 @@
+# A VST3 test plug-in with an editor window (test fixture only: built by
+# crates/platform/tests/vst3_host.rs into target/fixtures, never part of the workspace or shipped).
+[package]
+name = "filmcraft-vst3-test-editor"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+vst3 = "0.3"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+
+[workspace]

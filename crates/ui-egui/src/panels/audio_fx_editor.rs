@@ -32,13 +32,27 @@ pub enum FxTarget {
     Insert { strip: u64, slot: usize },
 }
 
-/// Effects that have a graphical editor.
+/// Effects that have a graphical editor (audio plug-ins: their own window).
 pub fn has_editor(effect: &str) -> bool {
     matches!(effect, "parametric_eq" | "graphic_eq" | "graphic_eq_20" | "graphic_eq_30" | "multiband_compressor" | "dynamics_rack")
+        || filmcraft_audio_dsp::plugin::is_plugin_effect(effect)
 }
 
-/// Open (or raise) the editor for a target.
+/// Open (or raise) the editor for a target. An audio plug-in opens its own editor window
+/// (`audioPlugins.openEditor`).
 pub fn open(app: &mut FilmcraftApp, target: FxTarget) {
+    if let Some((e, _, _)) = resolve(app, &target)
+        && filmcraft_audio_dsp::plugin::is_plugin_effect(&e.effect)
+    {
+        let p = match target {
+            FxTarget::Clip { clip, index } => serde_json::json!({"clip": clip, "effect": index}),
+            FxTarget::Insert { strip, slot } => serde_json::json!({"strip": strip, "slot": slot}),
+        };
+        if let Err(err) = app.session.execute("audioPlugins.openEditor", p) {
+            app.ui.status = err.to_string();
+        }
+        return;
+    }
     if !app.ui.audio_fx_editors.contains(&target) {
         app.ui.audio_fx_editors.push(target);
     }

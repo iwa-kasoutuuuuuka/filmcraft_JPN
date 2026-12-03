@@ -1134,6 +1134,10 @@ impl FilmcraftApp {
             // Keep polling the auto-save worker (status, "also save the project" results).
             ctx.request_repaint_after(std::time::Duration::from_secs(1));
         }
+        if !self.session.plugin_editors.is_empty() {
+            // edits made in audio plug-in editor windows (their own thread) reach the project
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        }
         self.sync_pool();
         self.apply_prefs(&ctx);
         for ev in self.session.drain_events() {

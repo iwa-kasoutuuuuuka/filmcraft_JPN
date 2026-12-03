@@ -59,6 +59,11 @@ fn register_hardware_decoders() -> filmcraft_platform::Availability {
 }
 
 fn main() -> eframe::Result {
+    // Started by an audio plug-in scan to describe one plug-in in a separate process (a plug-in
+    // that crashes or hangs then takes only this helper down): answer and exit.
+    if let Some(code) = filmcraft_platform::plugin_scan_helper() {
+        std::process::exit(code);
+    }
     // `--smoke`: the headless playback / export check (src/smoke.rs), no window
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if argv.first().is_some_and(|a| a == "--smoke") {
