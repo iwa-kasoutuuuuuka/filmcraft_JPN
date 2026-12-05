@@ -414,6 +414,9 @@ pub struct Session {
     /// `.fcproj` beside their video; see [`agent_project`]). Off in the desktop app; commands
     /// override it with `saveProject`.
     pub save_project_on_export: bool,
+    /// Open audio plug-in editor windows (`audioPlugins.openEditor`; pumped by
+    /// [`Session::poll_persistence`]).
+    pub plugin_editors: Vec<audio_plugins::OpenEditor>,
 }
 
 /// An export advanced a batch at a time on the host's thread ([`Session::pump_jobs`]).
@@ -508,6 +511,7 @@ impl Session {
             japanese_text: false,
             system_language: None,
             save_project_on_export: false,
+            plugin_editors: Vec::new(),
         }
     }
 
@@ -611,6 +615,7 @@ impl Session {
         masks::poll(self);
         scene_detect::poll(self);
         autoswitch::poll(self);
+        audio_plugins::pump_editors(self);
         export_tools::pump_queue(self, false);
         panels::log_jobs(self);
         // why a stream plays in software (once per reason): otherwise playback is just slow

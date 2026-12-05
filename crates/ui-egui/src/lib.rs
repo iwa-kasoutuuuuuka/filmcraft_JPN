@@ -57,6 +57,10 @@ pub trait AudioOut {
     /// effect at the next `start`; `document_rate` is the sequence sample rate for "Attempt to
     /// force hardware to document sample rate".
     fn configure(&mut self, _hw: &filmcraft_engine::settings::AudioHardwarePrefs, _document_rate: Option<u32>) {}
+    /// Called every UI frame while playing: a chance to recover a failed stream. While it
+    /// recovers, `played_frames` holds still; once it gives up it returns `None` and the monitors
+    /// continue on the wall clock.
+    fn poll(&mut self) {}
 }
 
 /// What the platform audio layer can open (Settings ▸ Audio Hardware).
@@ -68,6 +72,69 @@ pub struct AudioDevices {
     pub outputs: Vec<String>,
     /// Output channels of the selected output device.
     pub output_channels: u16,
+}
+
+/// The playback audio of sequence `seq_id` from `start`, mixed for a device running at `sr` Hz:
+/// the callback [`AudioOut::start`] gets when the monitors play (also driven by `filmcraft
+/// --smoke`, which plays without a window). `fill(buffer, channels)` writes interleaved f32.
+pub fn playback_audio_fill(
+    session: &filmcraft_engine::Session,
+    seq_id: filmcraft_project::ItemId,
+    start: Tick,
+    sr: u32,
+) -> Box<dyn FnMut(&mut [f32], usize) + Send> {
+    let project = session.project.clone();
+    let provider = session.media.provider(project.clone(), session.services.clone());
+    let previews = session.previews.clone();
+    // Settings ▸ Audio Hardware ▸ Output Mapping
+    let map = [session.prefs.audio_hardware.map_left, session.prefs.audio_hardware.map_right];
+    // Preferences ▸ Audio ▸ 5.1 Mixdown Type: how a 5.1 Mix plays on a stereo device
+    let mixdown = filmcraft_audio_dsp::channels::Mixdown::from_id(&session.prefs.audio.mixdown_type).unwrap_or_default();
+    // a device that reports no rate plays silence rather than dividing by zero
+    let sr = sr.max(1);
+    let mut cursor = start.to_units_floor(sr as i64);
+    let cues = panels::voiceover::cues(session, sr);
+    previews.live.publish_project(project.clone());
+    Box::new(move |buf: &mut [f32], ch: usize| {
+        buf.fill(0.0);
+        let ch = ch.max(1);
+        // the newest project snapshot: mixer moves and other edits are heard while playing
+        let project = previews.live.project().filter(|p| p.sequence(seq_id).is_some()).unwrap_or_else(|| project.clone());
+        let Some(seq) = project.sequence(seq_id) else { return };
+        let n = buf.len() / ch;
+        // Mix at the sequence rate; convert when the device rate differs (nearest sample).
+        let seq_sr = seq.settings.sample_rate.max(1);
+        // a 5.1 Mix plays as six channels (L, R, C, LFE, Ls, Rs) on a device with at least six
+        use filmcraft_audio_dsp::channels::Layout;
+        let layout = if ch >= 6 && seq.settings.audio_master == filmcraft_project::AudioChannels::Surround51 { Layout::Surround51 } else { Layout::Stereo };
+        let mix = if seq_sr == sr {
+            previews.mix_layout(&project, seq_id, cursor, n, &provider, layout, mixdown)
+        } else {
+            let s0 = (cursor as i128 * seq_sr as i128 / sr as i128) as i64;
+            let m = (n as u64 * seq_sr as u64 / sr as u64) as usize + 2;
+            let b = previews.mix_layout(&project, seq_id, s0, m, &provider, layout, mixdown);
+            let mut out = filmcraft_frame::AudioBuffer::silence(sr, b.channels.len(), n);
+            for (o, c) in out.channels.iter_mut().zip(&b.channels) {
+                for (i, x) in o.iter_mut().enumerate() {
+                    let j = (i as u64 * seq_sr as u64 / sr as u64) as usize;
+                    *x = c.get(j.min(m - 1)).copied().unwrap_or(0.0);
+                }
+            }
+            out
+        };
+        if layout == Layout::Surround51 {
+            for (i, frame) in buf.chunks_mut(ch).enumerate() {
+                for (c, x) in frame.iter_mut().take(6).enumerate() {
+                    *x = mix.channels.get(c).and_then(|v| v.get(i)).copied().unwrap_or(0.0);
+                }
+            }
+        } else if let Some(left) = mix.channels.first() {
+            let right = mix.channels.get(1).unwrap_or(left);
+            filmcraft_engine::settings::map_output(left, right, buf, ch, map);
+        }
+        panels::voiceover::mix_cues(buf, ch, cursor, &cues);
+        cursor += n as i64;
+    })
 }
 
 /// Host hooks for native file dialogs etc.
@@ -580,57 +647,10 @@ impl FilmcraftApp {
             return;
         }
         let Some(seq_id) = self.session.state.active_sequence else { return };
-        let project = self.session.project.clone();
-        let provider = self.session.media.provider(project.clone(), self.session.services.clone());
-        let previews = self.session.previews.clone();
         let start_tick = self.session.playhead();
-        // Settings ▸ Audio Hardware ▸ Output Mapping
-        let map = [self.session.prefs.audio_hardware.map_left, self.session.prefs.audio_hardware.map_right];
-        // Preferences ▸ Audio ▸ 5.1 Mixdown Type: how a 5.1 Mix plays on a stereo device
-        let mixdown = filmcraft_audio_dsp::channels::Mixdown::from_id(&self.session.prefs.audio.mixdown_type).unwrap_or_default();
+        let Some(sr) = self.audio.as_ref().map(|a| a.sample_rate()) else { return };
+        let fill = playback_audio_fill(&self.session, seq_id, start_tick, sr);
         let Some(a) = self.audio.as_mut() else { return };
-        let sr = a.sample_rate();
-        let mut cursor = start_tick.to_units_floor(sr as i64);
-        let cues = panels::voiceover::cues(&self.session, sr);
-        previews.live.publish_project(project.clone());
-        let fill = Box::new(move |buf: &mut [f32], ch: usize| {
-            // the newest project snapshot: mixer moves and other edits are heard while playing
-            let project = previews.live.project().filter(|p| p.sequence(seq_id).is_some()).unwrap_or_else(|| project.clone());
-            let Some(seq) = project.sequence(seq_id) else { return };
-            let n = buf.len() / ch.max(1);
-            // Mix at the sequence rate; convert when the device rate differs (nearest sample).
-            let seq_sr = seq.settings.sample_rate;
-            // a 5.1 Mix plays as six channels (L, R, C, LFE, Ls, Rs) on a device with at least six
-            use filmcraft_audio_dsp::channels::Layout;
-            let layout = if ch >= 6 && seq.settings.audio_master == filmcraft_project::AudioChannels::Surround51 { Layout::Surround51 } else { Layout::Stereo };
-            let mix = if seq_sr == sr {
-                previews.mix_layout(&project, seq_id, cursor, n, &provider, layout, mixdown)
-            } else {
-                let s0 = (cursor as i128 * seq_sr as i128 / sr as i128) as i64;
-                let m = n * seq_sr as usize / sr as usize + 2;
-                let b = previews.mix_layout(&project, seq_id, s0, m, &provider, layout, mixdown);
-                let mut out = filmcraft_frame::AudioBuffer::silence(sr, b.channels.len(), n);
-                for (o, c) in out.channels.iter_mut().zip(&b.channels) {
-                    for (i, x) in o.iter_mut().enumerate() {
-                        let j = (i * seq_sr as usize / sr as usize).min(m - 1);
-                        *x = c[j];
-                    }
-                }
-                out
-            };
-            if layout == Layout::Surround51 {
-                buf.fill(0.0);
-                for (i, frame) in buf.chunks_mut(ch).enumerate() {
-                    for (c, x) in frame.iter_mut().take(6).enumerate() {
-                        *x = mix.channels[c][i];
-                    }
-                }
-            } else {
-                filmcraft_engine::settings::map_output(&mix.channels[0], &mix.channels[1.min(mix.channels.len() - 1)], buf, ch, map);
-            }
-            panels::voiceover::mix_cues(buf, ch, cursor, &cues);
-            cursor += n as i64;
-        });
         match a.start(fill) {
             Ok(_) => self.playback.audio_clock = true,
             Err(e) => {
@@ -659,14 +679,23 @@ impl FilmcraftApp {
             self.playback.anchor_time = now;
         }
         let rate = self.session.sequence_rate();
-        let elapsed = if self.playback.audio_clock {
-            match self.audio.as_ref().and_then(|a| a.played_frames().map(|f| (f, a.sample_rate()))) {
-                Some((f, sr)) => f as f64 / sr as f64,
-                None => now - self.playback.anchor_time,
-            }
+        if self.playback.audio_clock
+            && let Some(a) = self.audio.as_mut()
+        {
+            a.poll();
+        }
+        let audio_elapsed = if self.playback.audio_clock {
+            self.audio.as_ref().and_then(|a| a.played_frames().map(|f| f as f64 / a.sample_rate().max(1) as f64))
         } else {
-            now - self.playback.anchor_time
+            None
         };
+        if self.playback.audio_clock && audio_elapsed.is_none() {
+            // the audio output failed for good (#23): carry on from here on the wall clock
+            self.playback.audio_clock = false;
+            self.playback.anchor_tick = self.session.playhead();
+            self.playback.anchor_time = now;
+        }
+        let elapsed = if let Some(e) = audio_elapsed { e } else { now - self.playback.anchor_time };
         let t = self.playback.anchor_tick + Tick::from_seconds_f64(elapsed * self.playback.speed);
         let seq = self.session.active_sequence();
         let dur = seq.map(|q| q.duration()).unwrap_or_default();
@@ -1105,6 +1134,10 @@ impl FilmcraftApp {
             // Keep polling the auto-save worker (status, "also save the project" results).
             ctx.request_repaint_after(std::time::Duration::from_secs(1));
         }
+        if !self.session.plugin_editors.is_empty() {
+            // edits made in audio plug-in editor windows (their own thread) reach the project
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        }
         self.sync_pool();
         self.apply_prefs(&ctx);
         for ev in self.session.drain_events() {
@@ -1433,5 +1466,75 @@ mod gpu_fallback_tests {
         assert_eq!(super::plan_side(&p), 1920);
         let p = FramePlan::Image(filmcraft_render::Image::new(800, 4000));
         assert_eq!(super::plan_side(&p), 4000);
+    }
+}
+
+#[cfg(test)]
+mod audio_clock_tests {
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+
+    /// An output whose clock the test moves; `None` = the device gave up (#23).
+    struct FakeOut {
+        played: Arc<Mutex<Option<u64>>>,
+        polls: Arc<Mutex<u32>>,
+    }
+
+    impl AudioOut for FakeOut {
+        fn start(&mut self, _fill: Box<dyn FnMut(&mut [f32], usize) + Send>) -> Result<u32, String> {
+            Ok(48_000)
+        }
+        fn stop(&mut self) {}
+        fn sample_rate(&self) -> u32 {
+            48_000
+        }
+        fn played_frames(&self) -> Option<u64> {
+            *self.played.lock().unwrap()
+        }
+        fn poll(&mut self) {
+            *self.polls.lock().unwrap() += 1;
+        }
+    }
+
+    fn step(app: &mut FilmcraftApp, ctx: &egui::Context, t: f64) {
+        let input = egui::RawInput { time: Some(t), ..Default::default() };
+        ctx.begin_pass(input);
+        app.advance_playback(ctx);
+        // A headless pass still produces the font atlas upload; drop it explicitly.
+        ctx.end_pass().textures_delta.clear();
+    }
+
+    #[test]
+    fn a_failed_audio_output_hands_the_clock_to_the_wall_clock_without_a_jump() {
+        let mut s = Session::default();
+        s.execute("file.openDemoProject", json!({})).unwrap();
+        s.set_playhead(Tick::ZERO);
+        let mut app = FilmcraftApp::new(s);
+        let played = Arc::new(Mutex::new(Some(0)));
+        let polls = Arc::new(Mutex::new(0));
+        app.audio = Some(Box::new(FakeOut { played: played.clone(), polls: polls.clone() }));
+        let ctx = egui::Context::default();
+        app.play(1.0);
+        app.playback.preroll_ready = true;
+        step(&mut app, &ctx, 10.0);
+        assert!(app.playback.audio_clock, "the device drives the clock");
+        // half a second of sound played
+        *played.lock().unwrap() = Some(24_000);
+        step(&mut app, &ctx, 10.5);
+        let at = app.session.playhead();
+        assert!((at.seconds() - 0.5).abs() < 0.05, "within a frame: {}", at.seconds());
+        // a failed stream that is being rebuilt holds the clock (picture and sound stay in sync)
+        step(&mut app, &ctx, 10.8);
+        assert_eq!(app.session.playhead(), at);
+        // the output gives up: playback goes on from where it was, on the wall clock
+        *played.lock().unwrap() = None;
+        step(&mut app, &ctx, 11.0);
+        assert!(!app.playback.audio_clock);
+        assert_eq!(app.session.playhead(), at, "no jump when the clock changes");
+        step(&mut app, &ctx, 11.5);
+        assert!((app.session.playhead().seconds() - (at.seconds() + 0.5)).abs() < 0.05, "{}", app.session.playhead().seconds());
+        assert!(app.playback.playing);
+        assert!(*polls.lock().unwrap() >= 3, "the output gets a chance to recover every frame");
     }
 }

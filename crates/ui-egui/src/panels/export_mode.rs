@@ -129,6 +129,10 @@ fn preset_in_japanese(name: &str) -> std::borrow::Cow<'_, str> {
         "Match Source – Adaptive Low Bitrate" => "ソースに合わせる – アダプティブ低ビットレート",
         "Match Source – AV1" => "ソースに合わせる – AV1",
         "AV1 1080p Full HD" => "AV1 1080p フル HD",
+        "AV1 10-bit 2160p 4K" => "AV1 10 ビット 2160p 4K",
+        "AV1 10-bit Match Source" => "AV1 10 ビット ソースに合わせる",
+        "AV1 WebM 1080p (video only)" => "AV1 WebM 1080p(映像のみ)",
+        "AV1 Matroska Match Source" => "AV1 Matroska ソースに合わせる",
         "High Quality 1080p HD" => "高品質 1080p HD",
         "High Quality 2160p 4K" => "高品質 2160p 4K",
         "Social Vertical 1080×1920" => "SNS 縦型 1080×1920",
@@ -619,12 +623,16 @@ fn settings_column(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         {
             audio_section(ui, &mut reg, s, &t, seq_sr);
         }
-        if s.format.is_delivery() && section(ui, &mut reg, &mut ex.open_sections, "multiplexer", crate::i18n::t("Multiplexer", "マルチプレクサー"), &t)
+        if (s.format.is_delivery() || s.format == Format::Av1)
+            && section(ui, &mut reg, &mut ex.open_sections, "multiplexer", crate::i18n::t("Multiplexer", "マルチプレクサー"), &t)
         {
             row(ui, &t, crate::i18n::t("Multiplexer", "多重化"), |ui| {
-                let cur = if s.multiplexer == Multiplexer::Mp4 { "MP4" } else { "QuickTime" };
-                if let Some(i) = combo(ui, &mut reg, "export.multiplexer", cur, &opts(&["MP4", "QuickTime"]), 160.0) {
-                    s.multiplexer = if i == 0 { Multiplexer::Mp4 } else { Multiplexer::Mov };
+                // H.264 / HEVC: MP4 or QuickTime; AV1: MP4, WebM or Matroska
+                let choices: &[Multiplexer] =
+                    if s.format == Format::Av1 { &[Multiplexer::Mp4, Multiplexer::Webm, Multiplexer::Matroska] } else { &[Multiplexer::Mp4, Multiplexer::Mov] };
+                let labels: Vec<&str> = choices.iter().map(|m| m.label()).collect();
+                if let Some(i) = combo(ui, &mut reg, "export.multiplexer", s.container().label(), &opts(&labels), 160.0) {
+                    s.multiplexer = choices.get(i).copied().unwrap_or_default();
                 }
             });
         }
@@ -757,13 +765,20 @@ fn video_section(ui: &mut egui::Ui, reg: &mut Reg, s: &mut ExportSettings, t: &T
                 ui.label(egui::RichText::new("Main").size(12.0));
             });
             row(ui, t, "Performance", |ui| {
-                ui.label(egui::RichText::new(crate::i18n::tr_export("Hardware Encoding")).size(12.0));
+                // the OS encoder where there is one, FilmCraft's software encoder otherwise
+                let hw = s.hardware_encoding && filmcraft_engine::export::hevc_hardware_available();
+                ui.label(egui::RichText::new(crate::i18n::tr_export(if hw { "Hardware Encoding" } else { "Software Encoding" })).size(12.0));
             });
             delivery_bitrate_rows(ui, reg, s, t, &[BitrateMode::Cbr, BitrateMode::Vbr1Pass]);
         }
         Format::Av1 => {
             row(ui, t, "Profile", |ui| {
-                ui.label(egui::RichText::new("Main (8-bit 4:2:0)").size(12.0));
+                // HDR sequences always export 10-bit
+                let o = ["Main (8-bit 4:2:0)", "Main (10-bit 4:2:0)"];
+                let labels: Vec<(String, bool)> = o.iter().map(|p| (p.to_string(), true)).collect();
+                if let Some(i) = combo(ui, reg, "export.video.av1Depth", o[usize::from(s.ten_bit)], &labels, 160.0) {
+                    s.ten_bit = i == 1;
+                }
             });
             row(ui, t, "Performance", |ui| {
                 ui.label(egui::RichText::new(crate::i18n::tr_export("Software Encoding")).size(12.0));
@@ -849,7 +864,7 @@ fn audio_section(ui: &mut egui::Ui, reg: &mut Reg, s: &mut ExportSettings, t: &T
     }
     row(ui, t, "Audio Format", |ui| {
         // MP4 carries AAC: H.264 in MP4, and AV1 (MP4 only)
-        let mp4_aac = s.format == Format::Av1 || (s.format == Format::H264 && s.multiplexer == Multiplexer::Mp4);
+        let mp4_aac = s.format == Format::Av1 || (s.format == Format::H264 && s.container() == Multiplexer::Mp4);
         let fixed = mp4_aac || audio_only || s.format.is_mxf();
         let cur = match s.audio_codec() {
             AudioCodec::Aac => "AAC",

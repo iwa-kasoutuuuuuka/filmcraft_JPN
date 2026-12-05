@@ -276,6 +276,58 @@ pub(crate) struct Manifest {
     pub(crate) version: u32,
     #[serde(default)]
     pub(crate) lines: BTreeMap<String, Entry>,
+    /// Takes a line had before it was spoken again (newest last, at most [`KEEP_TAKES`]), in
+    /// `takes/`: switching a voice back restores them instead of speaking the lines again.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) previous: BTreeMap<String, Vec<Entry>>,
+}
+
+/// Earlier takes kept per line.
+pub(crate) const KEEP_TAKES: usize = 4;
+const TAKES_DIR: &str = "takes";
+
+impl Manifest {
+    /// Move line `id`'s current take (if its file is there) into `takes/`, remembered under its
+    /// hash. Best effort: a take that cannot be moved is left to be overwritten, as before.
+    fn archive(&mut self, out: &Path, id: &str, stem: &str) {
+        let Some(e) = self.lines.get(id).cloned() else { return };
+        let from = out.join(&e.file);
+        if !from.is_file() {
+            return;
+        }
+        let name = format!("{TAKES_DIR}/{stem}.{}.wav", e.hash.chars().filter(char::is_ascii_alphanumeric).take(16).collect::<String>());
+        if std::fs::create_dir_all(out.join(TAKES_DIR)).is_err() || std::fs::rename(&from, out.join(&name)).is_err() {
+            return;
+        }
+        let kept = self.previous.entry(id.to_string()).or_default();
+        kept.retain(|k| k.hash != e.hash);
+        kept.push(Entry { file: name, ..e });
+        while kept.len() > KEEP_TAKES {
+            let old = kept.remove(0);
+            let _ = std::fs::remove_file(out.join(&old.file));
+        }
+    }
+
+    /// Bring back line `id`'s earlier take with one of `hashes` to `to` (the current take goes to
+    /// `takes/` in its place). Its seconds, or None when there is none to bring back.
+    fn restore(&mut self, out: &Path, id: &str, stem: &str, hashes: &[&str], to: &Path) -> Option<f64> {
+        let kept = self.previous.get(id)?;
+        let i = kept.iter().rposition(|k| hashes.contains(&k.hash.as_str()) && out.join(&k.file).is_file())?;
+        let take = kept.get(i)?.clone();
+        let tmp = out.join(format!("{TAKES_DIR}/{stem}.restoring.wav"));
+        std::fs::rename(out.join(&take.file), &tmp).ok()?;
+        self.archive(out, id, stem);
+        if std::fs::rename(&tmp, to).is_err() {
+            let _ = std::fs::rename(&tmp, out.join(&take.file));
+            return None;
+        }
+        if let Some(kept) = self.previous.get_mut(id) {
+            kept.retain(|k| k.hash != take.hash);
+        }
+        let file = to.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        self.lines.insert(id.to_string(), Entry { hash: hashes.first().map(|h| h.to_string()).unwrap_or_default(), file, ..take.clone() });
+        Some(take.seconds)
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -320,7 +372,136 @@ fn line_hash(parts: &[&str]) -> String {
     format!("{h:016x}")
 }
 
-/// The route of a line: its character's `voice.engine` when it names one, else the call's.
+/// What a line is spoken from, and the manifest hash of it.
+pub(crate) struct LineKey {
+    pub(crate) text: String,
+    pub(crate) voice: Voice,
+    pub(crate) hash: String,
+    /// The hashes builds before this one may have written: they had the reference's path as
+    /// written (so the same script opened by a relative and by an absolute path missed each
+    /// other). Tried with the script's folder as given and as an absolute path with either kind of
+    /// slash, and still accepted, so those caches stay good; a hit rewrites the entry with `hash`.
+    pub(crate) legacy_hashes: Vec<String>,
+    /// What `hash` is made of, for adding a local voice model's identity to it.
+    parts: Vec<String>,
+}
+
+impl LineKey {
+    /// `hash` with the identity of the voice model behind a name (a local engine's uuid, style and
+    /// model version) added: a changed model speaks the line again.
+    fn with_identity(&self, identity: &str) -> String {
+        let mut v: Vec<&str> = self.parts.iter().map(String::as_str).collect();
+        v.push(identity);
+        line_hash(&v)
+    }
+}
+
+/// The voice `line` is spoken from: its character's voice, or the style of it that the line's
+/// instruct names (`怒り（強）`), so an angry line is cloned from an angry recording.
+fn line_voice<'a>(l: &'a Loaded, line: &ScriptLine) -> Option<&'a VoiceRef> {
+    line.speaker.as_deref().and_then(|sp| l.script.characters.get(sp)).and_then(|c| c.voice.as_ref()).map(|v| v.for_instruct(line.instruct.as_deref()))
+}
+
+/// The voice and hash of `line` for Qwen3-TTS. The reference is identified by its file name, size
+/// and modified time, not by its path, so how the script's path was written does not matter.
+#[cfg(test)]
+pub(crate) fn line_key(l: &Loaded, line: &ScriptLine, language: &str, model: &str, synth_id: &str) -> LineKey {
+    line_key_for(l, line, line_voice(l, line), language, model, synth_id, false)
+}
+
+/// The voice and hash of `line` spoken from `voice`. A local engine (`local`) speaks a named voice:
+/// no recording to clone and no direction, so neither is in its hash.
+fn line_key_for(l: &Loaded, line: &ScriptLine, voice: Option<&VoiceRef>, language: &str, model: &str, synth_id: &str, local: bool) -> LineKey {
+    let ref_audio = if local { None } else { voice.filter(|v| !v.ref_audio.trim().is_empty()).map(|v| l.resolve(&v.ref_audio)) };
+    // a re-recorded reference of the same length is another voice: size and modified time
+    let ref_size = ref_audio
+        .as_ref()
+        .and_then(|a| std::fs::metadata(a).ok())
+        .map(|m| {
+            let mtime = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0);
+            format!("{}@{mtime}", m.len())
+        })
+        .unwrap_or_default();
+    let ref_name = ref_audio.as_ref().and_then(|a| a.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let ref_text = if local { None } else { voice.and_then(|v| v.ref_text.clone()) };
+    let speaker = voice.and_then(|v| v.speaker.clone()).filter(|x| !x.trim().is_empty());
+    // a line's own direction wins over the character's standing one
+    let instruct = if local { None } else { line.instruct.clone().or_else(|| voice.and_then(|v| v.instruct.clone())).filter(|x| !x.trim().is_empty()) };
+    let text = line_speech(line);
+    let parts_with = |reference: &str| -> Vec<String> {
+        vec![
+            text.clone(),
+            language.to_string(),
+            model.to_string(),
+            synth_id.to_string(),
+            reference.to_string(),
+            ref_size.clone(),
+            ref_text.clone().unwrap_or_default(),
+            speaker.clone().unwrap_or_default(),
+            instruct.clone().unwrap_or_default(),
+        ]
+    };
+    let hash_of = |v: &[String]| line_hash(&v.iter().map(String::as_str).collect::<Vec<_>>());
+    // no reference (a preset speaker, a local engine): the same hash as before
+    let parts = parts_with(&ref_audio.as_ref().map(|_| format!("name:{ref_name}")).unwrap_or_default());
+    let hash = hash_of(&parts);
+    let mut legacy_hashes: Vec<String> = Vec::new();
+    if !local {
+        for reference in legacy_reference_paths(l, voice.map(|v| v.ref_audio.as_str()).filter(|r| !r.trim().is_empty())) {
+            let h = hash_of(&parts_with(&reference));
+            if !legacy_hashes.contains(&h) {
+                legacy_hashes.push(h);
+            }
+        }
+    }
+    LineKey { voice: Voice { ref_audio, ref_text, speaker, instruct }, text, hash, legacy_hashes, parts }
+}
+
+/// How older builds may have written the reference's path into the hash: the script's folder
+/// joined with `rel`, the folder as given, or made absolute with `\` or `/` (the eve tools pass
+/// `E:/…/ep01`, giving `E:/…/ep01\../voices/…`). No reference: just "".
+fn legacy_reference_paths(l: &Loaded, rel: Option<&str>) -> Vec<String> {
+    let Some(rel) = rel else { return vec![String::new()] };
+    let mut out = vec![l.resolve(rel).to_string_lossy().to_string()];
+    if Path::new(rel).is_absolute() {
+        return out;
+    }
+    if let Ok(abs) = std::path::absolute(&l.dir) {
+        // `absolute` folds `..` on Windows but not on Unix: a script given as `../x/story.json`
+        // was written into older hashes without them
+        let abs = fold_parents(&abs).to_string_lossy().to_string();
+        let slashed = abs.replace('\\', "/");
+        for dir in [abs, slashed] {
+            let p = PathBuf::from(dir).join(rel).to_string_lossy().to_string();
+            if !out.contains(&p) {
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
+/// `p` with each `..` taking off the component before it (lexically, no file system access).
+pub(crate) fn fold_parents(p: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            std::path::Component::ParentDir => {
+                // only a named component is taken off: never the root, a prefix or another `..`
+                if matches!(out.components().next_back(), Some(std::path::Component::Normal(_))) {
+                    out.pop();
+                } else if !out.has_root() {
+                    out.push(c);
+                }
+            }
+            std::path::Component::CurDir => {}
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// The route of a line: its voice's `engine` when it names one, else the call's.
 fn line_route(voice: Option<&VoiceRef>, default: Route) -> Route {
     voice.and_then(|v| v.engine.as_deref()).and_then(Route::from_id).unwrap_or(default)
 }
@@ -360,6 +541,8 @@ fn synthesize(s: &mut Session, p: &Value) -> Result<Value> {
     let mut cached = Vec::new();
     let mut seen_paths: HashSet<PathBuf> = HashSet::new();
     let mut recorded = 0usize;
+    // entries cached under the old key, rewritten with the new one
+    let mut upgraded = false;
     for (_, line) in l.script.lines_in_route() {
         if !line.is_spoken() || only.as_ref().is_some_and(|o| !o.contains(&line.id)) {
             continue;
@@ -368,8 +551,10 @@ fn synthesize(s: &mut Session, p: &Value) -> Result<Value> {
             recorded += 1;
             continue;
         }
-        let voice = line.speaker.as_deref().and_then(|sp| l.script.characters.get(sp)).and_then(|c| c.voice.as_ref());
-        let route = line_route(voice, default_route);
+        let character_voice = line.speaker.as_deref().and_then(|sp| l.script.characters.get(sp)).and_then(|c| c.voice.as_ref());
+        let voice = line_voice(&l, line);
+        // a style may name an engine of its own; else the character's voice decides
+        let route = line_route(voice.filter(|v| v.engine.is_some()).or(character_voice), default_route);
         let synth = match synths.get(&route) {
             Some(x) => x.clone(),
             None => {
@@ -379,62 +564,27 @@ fn synthesize(s: &mut Session, p: &Value) -> Result<Value> {
             }
         };
         let local = matches!(route, Route::Local(_));
-        let speaker = voice.and_then(|v| v.speaker.clone()).filter(|x| !x.trim().is_empty());
-        let text = line_speech(line);
-        let (voice_used, ref_size) = if local {
-            // a local engine speaks a named voice: no recording to clone, no direction
-            (Voice { speaker: speaker.clone(), ..Default::default() }, String::new())
-        } else {
-            let ref_audio = voice.filter(|v| !v.ref_audio.trim().is_empty()).map(|v| l.resolve(&v.ref_audio));
-            // a re-recorded reference of the same length is another voice: size and modified time
-            let ref_size = ref_audio
-                .as_ref()
-                .and_then(|a| std::fs::metadata(a).ok())
-                .map(|m| {
-                    let mtime = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0);
-                    format!("{}@{mtime}", m.len())
-                })
-                .unwrap_or_default();
-            let ref_text = voice.and_then(|v| v.ref_text.clone());
-            // a line's own direction wins over the character's standing one
-            let instruct = line.instruct.clone().or_else(|| voice.and_then(|v| v.instruct.clone())).filter(|x| !x.trim().is_empty());
-            (Voice { ref_audio, ref_text, speaker: speaker.clone(), instruct }, ref_size)
-        };
-        let synth_id = synth.id();
-        let ref_audio_s = voice_used.ref_audio.as_ref().map(|a| a.to_string_lossy().to_string()).unwrap_or_default();
-        let parts: [&str; 9] = [
-            &text,
-            &language,
-            &model,
-            &synth_id,
-            &ref_audio_s,
-            &ref_size,
-            voice_used.ref_text.as_deref().unwrap_or(""),
-            speaker.as_deref().unwrap_or(""),
-            voice_used.instruct.as_deref().unwrap_or(""),
-        ];
-        let base = line_hash(&parts);
+        let key = line_key_for(&l, line, voice, &language, &model, &synth.id(), local);
         // the voice model behind the name (a local engine's uuid, style and model version): a
         // changed model speaks the line again. Qwen3-TTS has none, so its hashes stay as they were.
-        let identity = synth.voice_identity(&voice_used);
-        let hash = match &identity {
-            Some(id) => {
-                let mut v: Vec<&str> = parts.to_vec();
-                v.push(id);
-                line_hash(&v)
-            }
-            None => base.clone(),
-        };
+        let identity = synth.voice_identity(&key.voice);
+        let base = key.hash.clone();
+        let hash = identity.as_deref().map(|id| key.with_identity(id)).unwrap_or_else(|| base.clone());
+        let LineKey { text, voice: voice_used, legacy_hashes, .. } = key;
         let out_path = out.join(format!("{}.wav", file_stem(&line.id, 0)));
         // Windows and macOS file systems ignore case: `A1` and `a1` are one file there
         if !seen_paths.insert(PathBuf::from(out_path.to_string_lossy().to_lowercase())) {
             return Err(bad(CMD, format!("line {} would write {} again (ids that differ only in unusual characters)", line.id, out_path.display())));
         }
         if !force
-            && let Some(e) = manifest.lines.get(&line.id)
-            && (e.hash == hash || (local && identity.is_none() && e.base.as_deref() == Some(base.as_str())))
+            && let Some(e) = manifest.lines.get_mut(&line.id)
+            && (e.hash == hash || legacy_hashes.contains(&e.hash) || (local && identity.is_none() && e.base.as_deref() == Some(base.as_str())))
             && out.join(&e.file).is_file()
         {
+            if e.hash != hash && legacy_hashes.contains(&e.hash) {
+                e.hash = hash.clone();
+                upgraded = true;
+            }
             let mut c = json!({"id": line.id, "engine": route.id(), "path": out.join(&e.file).to_string_lossy(), "seconds": e.seconds, "status": "cached"});
             if let Some(cr) = &e.credit {
                 c["credit"] = cr.clone();
@@ -442,12 +592,30 @@ fn synthesize(s: &mut Session, p: &Value) -> Result<Value> {
             cached.push(c);
             continue;
         }
+        // an earlier take of the same key (a voice switched back): no need to speak it again
+        if !force {
+            let stem = file_stem(&line.id, 0);
+            let hashes: Vec<&str> = std::iter::once(hash.as_str()).chain(legacy_hashes.iter().map(String::as_str)).collect();
+            if let Some(seconds) = manifest.restore(&out, &line.id, &stem, &hashes, &out_path) {
+                upgraded = true;
+                let mut c = json!({"id": line.id, "engine": route.id(), "path": out_path.to_string_lossy(), "seconds": seconds, "status": "restored"});
+                if let Some(cr) = manifest.lines.get(&line.id).and_then(|e| e.credit.as_ref()) {
+                    c["credit"] = cr.clone();
+                }
+                cached.push(c);
+                continue;
+            }
+        }
         todo.push(Todo {
             line: Line { id: line.id.clone(), text, voice: voice_used, language: Some(language.clone()), out: out_path },
             route,
             hash,
             base: local.then_some(base),
         });
+    }
+
+    if upgraded {
+        write_manifest(&out, &manifest)?;
     }
 
     let mut spoken = Vec::new();
@@ -460,6 +628,10 @@ fn synthesize(s: &mut Session, p: &Value) -> Result<Value> {
         let mine: Vec<&Todo> = todo.iter().filter(|t| t.route == *route).collect();
         for chunk in mine.chunks(SYNTH_CHUNK) {
             let lines: Vec<Line> = chunk.iter().map(|t| t.line.clone()).collect();
+            // the takes about to be replaced are kept, so the choice can be undone
+            for l in &lines {
+                manifest.archive(&out, &l.id, &file_stem(&l.id, 0));
+            }
             let outcome = match synth.synthesize(&lines, &mut |_, _| true) {
                 Ok(o) => o,
                 Err(e) => {
@@ -506,6 +678,7 @@ fn synthesize(s: &mut Session, p: &Value) -> Result<Value> {
         "manifest": out.join(MANIFEST).to_string_lossy(),
         "synthesized": spoken.len(),
         "cached": cached.len(),
+        "restored": cached.iter().filter(|c| c["status"] == "restored").count(),
         "recorded": recorded,
         "failed": failed,
         "lines": lines_out,
@@ -605,7 +778,7 @@ pub fn commands() -> Vec<CommandSpec> {
         query(
             "script.synthesize",
             "Synthesize Script Lines",
-            r#"{"path":str,"engine":"qwen3|aivisspeech|voicevox"="qwen3","url":str?,"out":str?,"ids":[str]?,"force":bool?,"all":bool?,"language":str?,"model":str?,"device":str?,"python":str?,"script":str?,"speed":f64?,"pitch":f64?,"intonation":f64?}"#,
+            r#"{"path":str,"engine":"qwen3|aivisspeech|voicevox"="qwen3","url":str?,"out":str?,"ids":[str]?,"force":bool?,"all":bool?,"language":str?,"model":str?,"device":str?,"python":str?,"script":str?,"speed":f64?,"pitch":f64?,"intonation":f64?,"seed":n?,"takes":n?}"#,
             synthesize,
         ),
         query("script.lipsync", "Lip Sync Script", r#"{"path":str,"out":str?,"three":bool?,"openDb":f?,"halfDb":f?,"minSeconds":f?}"#, script_lipsync),

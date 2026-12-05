@@ -361,3 +361,190 @@ fn real_model_speaks_a_script_and_the_mouths_follow() {
     eprintln!("lipsync: {lip}");
     assert_eq!(lip["lines"].as_u64().unwrap(), n);
 }
+
+/// `to` written relative to the current folder (`None` when there is no such path, e.g. another
+/// drive).
+fn relative_from_cwd(to: &Path) -> Option<PathBuf> {
+    let cwd = std::env::current_dir().ok()?;
+    let (cwd, to) = (std::fs::canonicalize(cwd).ok()?, std::fs::canonicalize(to).ok()?);
+    let (a, b): (Vec<_>, Vec<_>) = (cwd.components().collect(), to.components().collect());
+    let common = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    if common == 0 {
+        return None;
+    }
+    let mut rel = PathBuf::new();
+    for _ in common..a.len() {
+        rel.push("..");
+    }
+    for c in &b[common..] {
+        rel.push(c);
+    }
+    Some(rel)
+}
+
+/// A setup() script in the workspace's `target/` (so it has a path relative to the tests' folder),
+/// with voices picked, a data folder for the default output and the script's absolute path.
+fn setup_in_target(name: &str) -> (Session, PathBuf, PathBuf) {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("target").join("script-tests");
+    std::fs::create_dir_all(&root).unwrap();
+    let (mut s, _, tmp_dir) = setup(name);
+    let dir = root.join(tmp_dir.file_name().unwrap());
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["m1.wav", "m2.wav", "story.fcscript.json"] {
+        std::fs::copy(tmp_dir.join(f), dir.join(f)).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    let dir = std::fs::canonicalize(&dir).unwrap();
+    let dir = PathBuf::from(dir.to_string_lossy().trim_start_matches(r"\\?\"));
+    std::fs::create_dir_all(dir.join("data")).unwrap();
+    s.data_dir = Some(dir.join("data"));
+    let path = dir.join("story.fcscript.json");
+    run(&mut s, "script.pickVoices", json!({"path": path, "write": true}));
+    (s, path, dir)
+}
+
+#[test]
+fn the_cache_does_not_care_how_the_script_path_was_written() {
+    let (mut s, abs, dir) = setup_in_target("pathform");
+    let rel = relative_from_cwd(&abs).unwrap();
+    assert!(rel.is_relative(), "{rel:?}");
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    let dotted = dir.join("sub").join("..").join("story.fcscript.json");
+    let r = run(&mut s, "script.synthesize", json!({"path": rel}));
+    assert_eq!((r["synthesized"].clone(), r["cached"].clone()), (json!(2), json!(0)), "{r}");
+    let out = r["out"].clone();
+    // the same script by its absolute path, and by a path with `..` in it: nothing to speak
+    for p in [&abs, &dotted, &rel] {
+        let r = run(&mut s, "script.synthesize", json!({"path": p}));
+        assert_eq!((r["synthesized"].clone(), r["cached"].clone(), r["out"].clone()), (json!(0), json!(2), out.clone()), "{p:?}: {r}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_manifest_from_before_the_path_free_key_is_still_a_cache() {
+    use crate::script_tools::{Manifest, line_key, load, read_manifest};
+    use filmcraft_speech::synth::Synthesizer;
+    let (mut s, abs, dir) = setup_in_target("legacykey");
+    let r = run(&mut s, "script.synthesize", json!({"path": abs}));
+    assert_eq!(r["synthesized"], json!(2), "{r}");
+    let out = PathBuf::from(r["out"].as_str().unwrap());
+    // what older builds wrote when the script came as `E:/…/story.fcscript.json` (the eve tools):
+    // the hash with the reference's path as written, `E:/…\m1.wav` on Windows
+    let fwd = abs.to_string_lossy().replace('\\', "/");
+    let l = load(&s, &json!({"path": fwd}), "test").unwrap();
+    let synth_id = FixedSynthesizer::default().id();
+    let mut m: Manifest = read_manifest(&out);
+    for (_, line) in l.script.lines_in_route() {
+        if let Some(e) = m.lines.get_mut(&line.id) {
+            let k = line_key(&l, line, &l.script.language, "", &synth_id);
+            assert_eq!(e.hash, k.hash);
+            let old = k.legacy_hashes.first().unwrap().clone();
+            // a preset speaker (kojiro) has no reference, and so the same hash in both forms
+            assert_eq!(old != k.hash, k.voice.ref_audio.is_some(), "{}", line.id);
+            e.hash = old;
+        }
+    }
+    std::fs::write(out.join("manifest.json"), serde_json::to_string(&m).unwrap()).unwrap();
+    // a later run by the relative path still finds them, and rewrites them in the new form
+    let rel = relative_from_cwd(&abs).unwrap();
+    let r = run(&mut s, "script.synthesize", json!({"path": rel}));
+    assert_eq!((r["synthesized"].clone(), r["cached"].clone()), (json!(0), json!(2)), "{r}");
+    let m = read_manifest(&out);
+    for (_, line) in l.script.lines_in_route() {
+        if let Some(e) = m.lines.get(&line.id) {
+            assert_eq!(e.hash, line_key(&l, line, &l.script.language, "", &synth_id).hash, "{}", line.id);
+        }
+    }
+    let r = run(&mut s, "script.synthesize", json!({"path": abs}));
+    assert_eq!((r["synthesized"].clone(), r["cached"].clone()), (json!(0), json!(2)), "{r}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_labelled_line_is_spoken_from_the_voice_style_of_its_label() {
+    use crate::script_tools::{line_key, load};
+    use filmcraft_speech::synth::Synthesizer;
+    let dir = temp("styles");
+    write_wav16(&dir.join("calm.wav"), &tone(&[(3.0, 0.5)]), RATE).unwrap();
+    write_wav16(&dir.join("angry.wav"), &tone(&[(2.0, 0.9)]), RATE).unwrap();
+    let mut script = json!({
+        "title": "styles",
+        "characters": {"koj": {"name": "小次郎", "voice": {"refAudio": "calm.wav", "refText": "落ち着いた文。"}}},
+        "scenes": [{"id": "a", "lines": [
+            {"id": "a1", "speaker": "koj", "text": "このウジ虫野郎！", "instruct": "怒り（強）"},
+            {"id": "a2", "speaker": "koj", "text": "ふむ。"},
+            {"id": "a3", "speaker": "koj", "text": "おい。", "instruct": "怒りっぽく"}
+        ]}]
+    });
+    let path = dir.join("story.fcscript.json");
+    std::fs::write(&path, serde_json::to_string_pretty(&script).unwrap()).unwrap();
+    let mut s = Session { synthesizer: Some(Arc::new(FixedSynthesizer::default())), ..Default::default() };
+    let synth_id = FixedSynthesizer::default().id();
+    // the hashes before the voice had styles
+    let l = load(&s, &json!({"path": path}), "test").unwrap();
+    let before: Vec<String> = l.script.lines_in_route().map(|(_, line)| line_key(&l, line, "Japanese", "", &synth_id).hash).collect();
+    let out = dir.join("tts");
+    let r = run(&mut s, "script.synthesize", json!({"path": path, "out": out}));
+    assert_eq!(r["synthesized"], json!(3), "{r}");
+    // add an angry style: only the line labelled 怒り changes voice (and is spoken again)
+    script["characters"]["koj"]["voice"]["styles"] = json!({"怒り": {"refAudio": "angry.wav", "refText": "怒った文！"}});
+    std::fs::write(&path, serde_json::to_string_pretty(&script).unwrap()).unwrap();
+    let l = load(&s, &json!({"path": path}), "test").unwrap();
+    let keys: Vec<_> = l.script.lines_in_route().map(|(_, line)| line_key(&l, line, "Japanese", "", &synth_id)).collect();
+    let name = |k: &crate::script_tools::LineKey| k.voice.ref_audio.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string());
+    assert_eq!(name(&keys[0]).as_deref(), Some("angry.wav"));
+    assert_eq!(keys[0].voice.ref_text.as_deref(), Some("怒った文！"));
+    assert_eq!(name(&keys[1]).as_deref(), Some("calm.wav"));
+    assert_eq!(name(&keys[2]).as_deref(), Some("calm.wav"), "怒りっぽく is not the label 怒り");
+    assert_ne!(keys[0].hash, before[0]);
+    assert_eq!((keys[1].hash.clone(), keys[2].hash.clone()), (before[1].clone(), before[2].clone()), "unlabelled lines keep their cache");
+    let r = run(&mut s, "script.synthesize", json!({"path": path, "out": out}));
+    assert_eq!((r["synthesized"].clone(), r["cached"].clone()), (json!(1), json!(2)), "{r}");
+    // a new take of the angry reference redoes only the angry line
+    write_wav16(&dir.join("angry.wav"), &tone(&[(2.5, 0.9)]), RATE).unwrap();
+    let r = run(&mut s, "script.synthesize", json!({"path": path, "out": out}));
+    assert_eq!((r["synthesized"].clone(), r["cached"].clone()), (json!(1), json!(2)), "{r}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn switching_a_voice_back_restores_the_earlier_takes() {
+    let (mut s, path, dir) = setup("takes");
+    let out = dir.join("tts");
+    let set_speaker = |sp: &str| {
+        let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        v["characters"]["kojiro"]["voice"] = json!({"speaker": sp});
+        std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    };
+    set_speaker("Ono_Anna");
+    let first = run(&mut s, "script.synthesize", json!({"path": path, "out": out}));
+    assert_eq!(first["synthesized"], json!(2), "{first}");
+    // another voice for kojiro: only his line is spoken again, the old take is kept
+    set_speaker("Other");
+    let second = run(&mut s, "script.synthesize", json!({"path": path, "out": out}));
+    assert_eq!((second["synthesized"].clone(), second["cached"].clone()), (json!(1), json!(1)), "{second}");
+    assert_eq!(std::fs::read_dir(out.join("takes")).unwrap().count(), 1);
+    // back to the first voice: restored, nothing spoken
+    set_speaker("Ono_Anna");
+    let third = run(&mut s, "script.synthesize", json!({"path": path, "out": out}));
+    assert_eq!(third["synthesized"], json!(0), "{third}");
+    let lines = third["lines"].as_array().unwrap();
+    assert!(lines.iter().any(|l| l["id"] == "a4" && l["status"] == "restored"), "{third}");
+    assert!(out.join("a4.wav").is_file());
+    // and the other voice's take is now the one kept
+    assert_eq!(std::fs::read_dir(out.join("takes")).unwrap().count(), 1);
+    let again = run(&mut s, "script.synthesize", json!({"path": path, "out": out}));
+    assert_eq!(again["synthesized"], json!(0), "{again}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn parent_components_fold_lexically_on_every_platform() {
+    use crate::script_tools::fold_parents;
+    let p = PathBuf::from("/a/b/../c/./d/../story.json");
+    assert_eq!(fold_parents(&p), PathBuf::from("/a/c/story.json"));
+    // more `..` than components: kept, never a panic
+    assert_eq!(fold_parents(&PathBuf::from("../../x")), PathBuf::from("../../x"));
+}

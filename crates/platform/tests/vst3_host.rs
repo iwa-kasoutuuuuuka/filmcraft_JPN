@@ -256,3 +256,258 @@ fn a_scanned_plugin_renders_as_a_project_effect() {
     }
     assert!(filmcraft_render::audio_fx::supported(&id));
 }
+
+// ------------------------------------------------------------------------------------------------
+// Scanning in a helper process, the block list, and editor windows. These use FilmCraft's own
+// test plug-in with an editor (`tests/fixtures/vst3-test-editor`, built into target/fixtures; it
+// can be told to crash or hang through its environment). The helper process is this test binary
+// running `scan_helper_entry`.
+// ------------------------------------------------------------------------------------------------
+
+use std::time::{Duration, Instant};
+
+use filmcraft_audio_dsp::plugin::{EditorEvent, EditorRequest, ScanOptions};
+use filmcraft_platform::plugin_scan::ScanHelper;
+use filmcraft_platform::vst3host::open_editor_windows;
+
+/// The editor test plug-in's processor class id.
+const EDITOR_UID: &str = "4643454449544F525445535400000001";
+
+/// Run as the scan helper when started by [`helper`] (otherwise an empty test).
+#[test]
+fn scan_helper_entry() {
+    if std::env::var_os("FILMCRAFT_TEST_SCAN_HELPER").is_some() {
+        std::process::exit(filmcraft_platform::plugin_scan::scan_helper_main());
+    }
+}
+
+fn helper(env: &[(&str, &str)], timeout: Duration) -> ScanHelper {
+    let mut e: Vec<(std::ffi::OsString, std::ffi::OsString)> = vec![("FILMCRAFT_TEST_SCAN_HELPER".into(), "1".into())];
+    e.extend(env.iter().map(|(k, v)| (k.into(), v.into())));
+    ScanHelper {
+        program: std::env::current_exe().unwrap(),
+        args: ["scan_helper_entry", "--exact", "--nocapture", "--test-threads=1"].iter().map(Into::into).collect(),
+        env: e,
+        timeout,
+    }
+}
+
+fn build_editor_fixture() -> Result<PathBuf, String> {
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("vst3-test-editor");
+    let manifest = std::fs::read(src.join("Cargo.toml")).map_err(|e| e.to_string())?;
+    let lib = std::fs::read(src.join("src").join("lib.rs")).map_err(|e| e.to_string())?;
+    // a new bundle for every version of the source (a loaded DLL cannot be replaced)
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in manifest.iter().chain(&lib) {
+        h = (h ^ *b as u64).wrapping_mul(0x100_0000_01b3);
+    }
+    let fixtures = filmcraft_testkit::fixtures::fixtures_dir("platform/vst3");
+    let work = fixtures.join(format!("editor-{h:016x}"));
+    let bundle = work.join("plugins").join("FilmCraftTestEditor.vst3");
+    let bin_dir = bundle.join("Contents").join(if cfg!(target_arch = "aarch64") { "arm64-win" } else { "x86_64-win" });
+    let bin = bin_dir.join("FilmCraftTestEditor.vst3");
+    if bin.is_file() {
+        return Ok(bundle);
+    }
+    let pkg = work.join("src-copy");
+    std::fs::create_dir_all(pkg.join("src")).map_err(|e| e.to_string())?;
+    std::fs::write(pkg.join("Cargo.toml"), &manifest).map_err(|e| e.to_string())?;
+    std::fs::write(pkg.join("src").join("lib.rs"), &lib).map_err(|e| e.to_string())?;
+    let target = fixtures.join("build-editor");
+    let out = std::process::Command::new(&cargo)
+        .args(["build", "--offline", "--manifest-path"])
+        .arg(pkg.join("Cargo.toml"))
+        .arg("--target-dir")
+        .arg(&target)
+        .env_remove("CARGO_TARGET_DIR")
+        .env_remove("RUSTFLAGS")
+        .env_remove("CARGO_ENCODED_RUSTFLAGS")
+        .output()
+        .map_err(|e| format!("cargo build: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("building the editor test plug-in failed: {}", String::from_utf8_lossy(&out.stderr)));
+    }
+    let dll = target.join("debug").join("filmcraft_vst3_test_editor.dll");
+    std::fs::create_dir_all(&bin_dir).map_err(|e| e.to_string())?;
+    let tmp = filmcraft_testkit::fixtures::temp_path(&bin);
+    std::fs::copy(&dll, &tmp).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &bin).or_else(|e| if bin.is_file() { Ok(()) } else { Err(e.to_string()) })?;
+    Ok(bundle)
+}
+
+/// The editor test plug-in, or `None` (skip).
+fn editor_plugin() -> Option<&'static Path> {
+    static P: OnceLock<Option<PathBuf>> = OnceLock::new();
+    P.get_or_init(|| match build_editor_fixture() {
+        Ok(p) => Some(p),
+        Err(e) => {
+            eprintln!("skipping the VST3 editor tests: {e}");
+            None
+        }
+    })
+    .as_deref()
+}
+
+/// A folder holding only a copy of the editor test plug-in (each test its own: the cache and block
+/// list are per path).
+fn plugin_folder(name: &str) -> Option<(PathBuf, PathBuf)> {
+    let src = editor_plugin()?;
+    let dir = filmcraft_testkit::fixtures::fixtures_dir("platform/vst3").join("scan").join(format!("{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let bundle = dir.join("FilmCraftTestEditor.vst3");
+    let rel = src.join("Contents");
+    for e in walk(&rel) {
+        let to = bundle.join("Contents").join(e.strip_prefix(&rel).unwrap());
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::copy(&e, &to).unwrap();
+    }
+    Some((dir, bundle))
+}
+
+fn walk(d: &Path) -> Vec<PathBuf> {
+    let mut v = Vec::new();
+    for e in std::fs::read_dir(d).unwrap().flatten() {
+        let p = e.path();
+        if p.is_dir() { v.extend(walk(&p)) } else { v.push(p) }
+    }
+    v
+}
+
+#[test]
+fn the_helper_describes_plugins_and_the_cache_remembers_them() {
+    let Some((dir, bundle)) = plugin_folder("cache") else { return };
+    let cache = dir.with_extension("cache.json");
+    let _ = std::fs::remove_file(&cache);
+    let host = Vst3Host::with_folders(vec![dir.clone()]).with_scan_helper(helper(&[], Duration::from_secs(60))).with_scan_cache(cache.clone());
+    let r = host.scan();
+    assert!(r.failures.is_empty() && r.blocked.is_empty(), "{r:?}");
+    let d = r.plugins.iter().find(|d| d.path == bundle).unwrap_or_else(|| panic!("{r:?}"));
+    assert_eq!(d.uid, EDITOR_UID);
+    assert_eq!(d.name, "FilmCraft Test Editor");
+    assert_eq!(d.params.len(), 1);
+    // the same as describing in process
+    assert_eq!(describe_module(&bundle).unwrap(), r.plugins);
+    // the next scan reads the cache: a helper that cannot even start is never needed
+    let broken = ScanHelper { program: dir.join("no-such-helper.exe"), args: vec![], env: vec![], timeout: Duration::from_secs(5) };
+    let host2 = Vst3Host::with_folders(vec![dir.clone()]).with_scan_helper(broken).with_scan_cache(cache.clone());
+    assert_eq!(host2.scan().plugins, r.plugins);
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_file(&cache);
+}
+
+#[test]
+fn a_plugin_that_crashes_while_scanned_is_blocked_not_fatal() {
+    let Some((dir, bundle)) = plugin_folder("crash") else { return };
+    let cache = dir.with_extension("cache.json");
+    let _ = std::fs::remove_file(&cache);
+    let crashing = Vst3Host::with_folders(vec![dir.clone()])
+        .with_scan_helper(helper(&[("FCTEST_VST3_CRASH", "1")], Duration::from_secs(60)))
+        .with_scan_cache(cache.clone());
+    let r = crashing.scan();
+    assert!(r.plugins.is_empty(), "{r:?}");
+    assert_eq!(r.blocked.len(), 1, "{r:?}");
+    assert_eq!(r.blocked[0].0, bundle);
+    assert!(r.blocked[0].1.contains("crashed"), "{}", r.blocked[0].1);
+    // later scans skip it (it is not loaded again) …
+    let fine = Vst3Host::with_folders(vec![dir.clone()]).with_scan_helper(helper(&[], Duration::from_secs(60))).with_scan_cache(cache.clone());
+    let r2 = fine.scan();
+    assert!(r2.plugins.is_empty() && r2.blocked.len() == 1, "{r2:?}");
+    // … until the user retries (it behaves now)
+    let r3 = fine.scan_with(ScanOptions { retry_blocked: true });
+    assert!(r3.blocked.is_empty() && r3.plugins.len() == 1, "{r3:?}");
+    assert!(fine.scan().blocked.is_empty(), "unblocked in the cache too");
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_file(&cache);
+}
+
+#[test]
+fn a_plugin_that_hangs_while_scanned_is_stopped_and_blocked() {
+    let Some((dir, bundle)) = plugin_folder("hang") else { return };
+    let host = Vst3Host::with_folders(vec![dir.clone()]).with_scan_helper(helper(&[("FCTEST_VST3_HANG", "1")], Duration::from_secs(4)));
+    let t0 = Instant::now();
+    let r = host.scan();
+    assert!(t0.elapsed() < Duration::from_secs(30), "the scan did not wait forever");
+    assert_eq!(r.blocked.len(), 1, "{r:?}");
+    assert_eq!(r.blocked[0].0, bundle);
+    assert!(r.blocked[0].1.contains("did not finish loading within 4 s"), "{}", r.blocked[0].1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn wait_for(ed: &mut Box<dyn filmcraft_audio_dsp::plugin::PluginEditor>, seen: &mut Vec<EditorEvent>, until: impl Fn(&[EditorEvent]) -> bool) {
+    let t0 = Instant::now();
+    while !until(seen) {
+        assert!(t0.elapsed() < Duration::from_secs(20), "timed out; events so far: {seen:?}");
+        seen.extend(ed.poll());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn state_gain(blob: &[u8]) -> f64 {
+    let (component, _) = filmcraft_platform::audio_plugins::decode_state(blob).unwrap();
+    f64::from_le_bytes(component.try_into().unwrap())
+}
+
+#[test]
+fn the_plugin_editor_window_reports_edits_and_state() {
+    let Some(bundle) = editor_plugin() else { return };
+    let desc = describe_module(bundle).unwrap().remove(0);
+    let host = Vst3Host::standard();
+    // a plug-in without an editor is an error, not a window
+    if let Some(gain) = test_plugin().filter(|_| !custom_plugin()) {
+        let gd = describe_module(gain).unwrap().remove(0);
+        let e = host.open_editor(&gd, EditorRequest { title: "no editor", state: None, params: &[], sample_rate: 48000.0 });
+        assert!(e.is_err());
+    }
+    let title = format!("FilmCraft editor test {}", std::process::id());
+    let mut ed = host.open_editor(&desc, EditorRequest { title: &title, state: None, params: &[(0, 0.5)], sample_rate: 48000.0 }).unwrap();
+    // the window is open at the size the plug-in asked for (it resized itself from 320 × 200)
+    let t0 = Instant::now();
+    loop {
+        let w = open_editor_windows();
+        if w.iter().any(|w| w.title == title && (w.width, w.height) == (360, 220)) {
+            break;
+        }
+        assert!(t0.elapsed() < Duration::from_secs(20), "{w:?}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // the plug-in's gesture on attach: begin, perform 0.25, end
+    let mut seen = Vec::new();
+    wait_for(&mut ed, &mut seen, |s| s.contains(&EditorEvent::EndEdit(0)));
+    let i = seen.iter().position(|e| *e == EditorEvent::BeginEdit(0)).unwrap();
+    assert_eq!(seen[i + 1], EditorEvent::PerformEdit(0, 0.25), "{seen:?}");
+    // the edit reached the editor's processor: its state says 0.25
+    ed.request_state();
+    wait_for(&mut ed, &mut seen, |s| s.iter().any(|e| matches!(e, EditorEvent::State(_))));
+    let st = seen.iter().rev().find_map(|e| if let EditorEvent::State(b) = e { Some(b.clone()) } else { None }).unwrap();
+    assert_eq!(state_gain(&st), 0.25);
+    // a value set by the host (undo, automation) goes to the plug-in as well
+    seen.clear();
+    ed.set_param(0, 0.75);
+    ed.set_param(0, f64::NAN);
+    ed.request_state();
+    wait_for(&mut ed, &mut seen, |s| s.iter().any(|e| matches!(e, EditorEvent::State(_))));
+    let st = seen.iter().rev().find_map(|e| if let EditorEvent::State(b) = e { Some(b.clone()) } else { None }).unwrap();
+    assert_eq!(state_gain(&st), 0.75);
+    // reopening with that state shows it
+    let mut ed2 = host.open_editor(&desc, EditorRequest { title: "second", state: Some(&st), params: &[], sample_rate: 44100.0 }).unwrap();
+    ed2.request_state();
+    let mut seen2 = Vec::new();
+    wait_for(&mut ed2, &mut seen2, |s| s.iter().any(|e| matches!(e, EditorEvent::State(_))));
+    drop(ed2);
+    // closing: the last state, then Closed; the window is gone
+    seen.clear();
+    ed.close();
+    wait_for(&mut ed, &mut seen, |s| s.contains(&EditorEvent::Closed));
+    assert!(seen.iter().any(|e| matches!(e, EditorEvent::State(_))), "{seen:?}");
+    let t0 = Instant::now();
+    while open_editor_windows().iter().any(|w| w.title == title || w.title == "second") {
+        assert!(t0.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // a closed editor's handle keeps answering harmlessly
+    ed.set_param(0, 0.1);
+    ed.request_state();
+    ed.focus();
+    assert!(ed.poll().iter().all(|e| !matches!(e, EditorEvent::State(_))));
+}

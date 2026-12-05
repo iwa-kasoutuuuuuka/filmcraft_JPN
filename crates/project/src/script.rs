@@ -65,6 +65,46 @@ pub struct VoiceRef {
     /// A standing direction for a preset speaker (`"落ち着いた声で"`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub instruct: Option<String>,
+    /// Other voices of the same character by label (`"怒り"`, `"静か"`): a line whose `instruct`
+    /// starts with a label (`怒り（強）`, `怒り: 低く`, or just `怒り`) is spoken from that voice
+    /// instead, so an angry line is cloned from an angry recording. One level only: a style's own
+    /// `styles` are ignored (and reported by [`Script::validate`]).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub styles: BTreeMap<String, VoiceRef>,
+}
+
+/// Most styles one voice may have.
+pub const MAX_STYLES: usize = 64;
+
+/// Characters that may follow a style label at the start of an `instruct`.
+const LABEL_ENDS: &[char] = &['（', '(', '［', '[', '【', ' ', '\u{3000}', ':', '：', '、', ',', '，', '・', '/', '／'];
+
+impl VoiceRef {
+    /// True when this voice can speak: a local app (its default voice when no speaker is given),
+    /// a reference recording or a preset speaker.
+    pub fn is_usable(&self) -> bool {
+        self.local_engine().is_some() || !self.ref_audio.trim().is_empty() || self.speaker.as_deref().is_some_and(|s| !s.trim().is_empty())
+    }
+
+    /// The label of the style `instruct` asks for, if this voice has it: the longest label that the
+    /// instruct starts with, followed by nothing or by a bracket, space, colon or comma (so `怒り`
+    /// does not match `怒りっぽく`). A style that cannot speak is not chosen.
+    pub fn style_label(&self, instruct: Option<&str>) -> Option<&str> {
+        let ins = instruct?.trim_start();
+        self.styles
+            .iter()
+            .filter(|(k, v)| {
+                let k = k.trim();
+                !k.is_empty() && v.is_usable() && ins.strip_prefix(k).is_some_and(|rest| rest.is_empty() || rest.starts_with(LABEL_ENDS))
+            })
+            .max_by_key(|(k, _)| k.trim().chars().count())
+            .map(|(k, _)| k.as_str())
+    }
+
+    /// The voice a line with this `instruct` is spoken from: its style, else this voice.
+    pub fn for_instruct(&self, instruct: Option<&str>) -> &VoiceRef {
+        self.style_label(instruct).and_then(|k| self.styles.get(k)).unwrap_or(self)
+    }
 }
 
 /// The local text-to-speech apps a voice's `engine` can name (their parameter ids).
@@ -105,6 +145,10 @@ pub struct Sprite {
     /// `openImage` while that vowel is spoken. A vowel without one falls back to `openImage`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub vowel_images: BTreeMap<String, String>,
+    /// The same picture with the eyes closed (for blinking). Without it the expression
+    /// `<name>_blink`, else one called `blink`, is used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blink: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -150,10 +194,33 @@ pub struct ScriptLine {
     /// Silence after the line, seconds (else the build's default).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pause_after: Option<f64>,
+    /// A movie shown full screen for its own length (a direction line only): it covers the
+    /// background, and its sound plays with it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub video: Option<String>,
+    /// A picture shown over the characters at its own pixel size (an inset), from this line until
+    /// the next `subCg`, a `video` or the end of the scene. An empty string takes it away.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sub_cg: Option<String>,
+    /// Where the centre of the `subCg` goes, as fractions of the frame (`[0.5, 0.5]`: the middle).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sub_cg_anchor: Option<[f64; 2]>,
+    /// Where the speaker stands: 1 left, 2 centre (one person on screen), 3 right. A character
+    /// at the left or right stays there while others speak, until the scene ends, a `video`
+    /// plays, someone else takes the place or a line puts a character in the centre. Without it:
+    /// where the speaker already stands, else the centre.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slot: Option<u32>,
     /// Written by a tool to bridge scenes (not in the source story): a different voice or a
     /// rewrite may replace it freely.
     #[serde(skip_serializing_if = "is_false")]
     pub generated: bool,
+    /// `false`: the line is subtitled but not voiced, as a sound word (`ガタッ`, `プルルルル`)
+    /// that is a noise and not speech. Its sound, if any, is the line's `sfx`; nothing is
+    /// synthesized and a `voiceFile` is not played. Unset or `true`: spoken as usual (a line
+    /// of punctuation only, with no `voiceFile`, has nothing to say and is only subtitled).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spoken: Option<bool>,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -161,8 +228,26 @@ fn is_false(b: &bool) -> bool {
 }
 
 impl ScriptLine {
-    /// Whether the line is to be spoken.
+    /// Whether the line is to be spoken (and so needs a recording or a synthesized voice).
+    /// A line with no recording and nothing a voice can say (`！！！`, `‥‥。`) is not: a
+    /// synthesizer makes half a second of silence of it, so it is only subtitled.
     pub fn is_spoken(&self) -> bool {
+        self.shows_text() && self.spoken != Some(false) && (self.has_recording() || self.has_words())
+    }
+
+    /// Whether the line names a recording of its own.
+    fn has_recording(&self) -> bool {
+        self.voice_file.as_deref().is_some_and(|v| !v.trim().is_empty())
+    }
+
+    /// Whether what is said (the `reading`, else the text) has a letter or a digit in it.
+    fn has_words(&self) -> bool {
+        let said = self.reading.as_deref().filter(|r| !r.trim().is_empty()).unwrap_or(&self.text);
+        said.chars().any(char::is_alphanumeric)
+    }
+
+    /// Whether the line's text is subtitled: every line but a direction, spoken or not.
+    pub fn shows_text(&self) -> bool {
         self.kind != LineKind::Direction && !self.text.trim().is_empty()
     }
 }
@@ -185,7 +270,24 @@ pub struct Scene {
     pub background: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bgm: Option<String>,
+    /// How the scene begins: `"cut"` (the default) or `"fade"` (in from black).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transition: Option<String>,
+    /// No character pictures in this scene (an event picture as the background, a flashback):
+    /// the voices and subtitles stay, sprites, mouths and blinks are not placed.
+    #[serde(skip_serializing_if = "is_false")]
+    pub hide_characters: bool,
     pub lines: Vec<ScriptLine>,
+}
+
+/// The scene transitions a build knows.
+pub const TRANSITIONS: [&str; 2] = ["cut", "fade"];
+
+impl Scene {
+    /// Whether the scene fades in (an unknown transition is a cut; `validate` reports it).
+    pub fn fades_in(&self) -> bool {
+        self.transition.as_deref().is_some_and(|t| t.trim().eq_ignore_ascii_case("fade"))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -321,6 +423,34 @@ impl Script {
             err(&mut out, None, None, format!("more than {MAX_LINES} lines"));
             return out;
         }
+        let check_voice = |out: &mut Vec<Problem>, id: &str, what: &str, v: &VoiceRef| {
+            let no_speaker = v.speaker.as_deref().is_none_or(|s| s.trim().is_empty());
+            if let Some(e) = v.unknown_engine() {
+                warn(out, None, None, format!("character {id}: {what}: unknown engine `{e}` (qwen3, aivisspeech or voicevox): the command's engine speaks it"));
+            }
+            match v.local_engine() {
+                Some(e) => {
+                    if no_speaker {
+                        warn(
+                            out,
+                            None,
+                            None,
+                            format!(
+                                "character {id}: the {e} {what} has no speaker (\"Speaker/Style\"): the default voice of Settings ▸ Narration, else the engine's first voice, speaks it"
+                            ),
+                        );
+                    }
+                    if !v.ref_audio.trim().is_empty() {
+                        warn(out, None, None, format!("character {id}: {what}: {e} does not clone voices; refAudio is not used"));
+                    }
+                }
+                None => {
+                    if !v.is_usable() {
+                        err(out, None, None, format!("character {id}: a {what} needs a refAudio or a speaker"));
+                    }
+                }
+            }
+        };
         for (id, c) in &self.characters {
             if id.is_empty() || id.chars().count() > MAX_ID_CHARS {
                 err(&mut out, None, None, format!("character id `{id}` is empty or longer than {MAX_ID_CHARS} characters"));
@@ -331,35 +461,19 @@ impl Script {
                 warn(&mut out, None, None, format!("character {id}: default expression `{d}` has no picture"));
             }
             if let Some(v) = &c.voice {
-                let no_speaker = v.speaker.as_deref().is_none_or(|s| s.trim().is_empty());
-                if let Some(e) = v.unknown_engine() {
-                    warn(
-                        &mut out,
-                        None,
-                        None,
-                        format!("character {id}: unknown engine `{e}` (qwen3, aivisspeech or voicevox): the command's engine speaks it"),
-                    );
+                check_voice(&mut out, id, "voice", v);
+                if v.styles.len() > MAX_STYLES {
+                    err(&mut out, None, None, format!("character {id}: more than {MAX_STYLES} voice styles"));
                 }
-                match v.local_engine() {
-                    Some(e) => {
-                        if no_speaker {
-                            warn(
-                                &mut out,
-                                None,
-                                None,
-                                format!(
-                                    "character {id}: the {e} voice has no speaker (\"Speaker/Style\"): the default voice of Settings ▸ Narration, else the engine's first voice, speaks it"
-                                ),
-                            );
-                        }
-                        if !v.ref_audio.trim().is_empty() {
-                            warn(&mut out, None, None, format!("character {id}: {e} does not clone voices; refAudio is not used"));
-                        }
+                for (label, st) in v.styles.iter().take(MAX_STYLES) {
+                    let n = label.trim().chars().count();
+                    if n == 0 || n > MAX_ID_CHARS {
+                        err(&mut out, None, None, format!("character {id}: voice style label `{label}` is empty or longer than {MAX_ID_CHARS} characters"));
+                    } else {
+                        check_voice(&mut out, id, &format!("voice style `{label}`"), st);
                     }
-                    None => {
-                        if v.ref_audio.trim().is_empty() && no_speaker {
-                            err(&mut out, None, None, format!("character {id}: a voice needs a refAudio or a speaker"));
-                        }
+                    if !st.styles.is_empty() {
+                        warn(&mut out, None, None, format!("character {id}: voice style `{label}` has styles of its own, which are ignored"));
                     }
                 }
             }
@@ -377,6 +491,11 @@ impl Script {
                 && !self.characters.contains_key(p)
             {
                 warn(&mut out, sid, None, format!("pov `{p}` is not a character"));
+            }
+            if let Some(t) = &sc.transition
+                && !TRANSITIONS.iter().any(|k| t.trim().eq_ignore_ascii_case(k))
+            {
+                err(&mut out, sid, None, format!("transition `{t}` is not one of {}", TRANSITIONS.join(", ")));
             }
             for l in &sc.lines {
                 let lid = Some(l.id.as_str());
@@ -419,6 +538,30 @@ impl Script {
                     && !(p.is_finite() && (0.0..=MAX_PAUSE).contains(&p))
                 {
                     err(&mut out, sid, lid, format!("pauseAfter must be 0..{MAX_PAUSE} seconds"));
+                }
+                if let Some(s) = l.slot
+                    && !(1..=3).contains(&s)
+                {
+                    err(&mut out, sid, lid, format!("slot must be 1 (left), 2 (centre) or 3 (right), got {s}"));
+                }
+                if let Some(v) = &l.video {
+                    if v.trim().is_empty() {
+                        err(&mut out, sid, lid, "empty video".into());
+                    } else if l.kind != LineKind::Direction {
+                        warn(&mut out, sid, lid, "a video is only shown on a direction line; this one is ignored".into());
+                    }
+                }
+                if let Some(a) = l.sub_cg_anchor
+                    && !a.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v))
+                {
+                    err(&mut out, sid, lid, "subCgAnchor must be two fractions of the frame, 0..1".into());
+                }
+                if l.spoken == Some(false) {
+                    if l.kind == LineKind::Direction {
+                        warn(&mut out, sid, lid, "`spoken: false` on a direction changes nothing (a direction is never spoken)".into());
+                    } else if l.voice_file.is_some() {
+                        warn(&mut out, sid, lid, "`spoken: false`: the voiceFile is not played (a sound for the line goes in `sfx`)".into());
+                    }
                 }
                 if l.is_spoken() && l.voice_file.is_none() {
                     let has_voice = l.speaker.as_deref().and_then(|s| self.characters.get(s)).is_some_and(|c| c.voice.is_some());
@@ -608,6 +751,66 @@ mod tests {
         assert_eq!(Script::from_json(&j).unwrap(), s);
     }
 
+    fn styled() -> VoiceRef {
+        let r = |a: &str| VoiceRef { ref_audio: a.into(), ref_text: Some(format!("{a} の文")), ..Default::default() };
+        let mut v = r("calm.wav");
+        v.styles.insert("怒り".into(), r("angry.wav"));
+        v.styles.insert("怒りっぽい".into(), r("grumpy.wav"));
+        v.styles.insert("静か".into(), r("quiet.wav"));
+        v.styles.insert("無音".into(), VoiceRef::default()); // cannot speak: never chosen
+        v
+    }
+
+    #[test]
+    fn a_line_label_picks_the_voice_style() {
+        let v = styled();
+        for (ins, want) in [
+            (Some("怒り（強）"), "angry.wav"),
+            (Some("怒り"), "angry.wav"),
+            (Some("  怒り: 低く"), "angry.wav"),
+            (Some("怒りっぽい（中）"), "grumpy.wav"), // the longest label wins
+            (Some("怒りっぽく"), "calm.wav"),         // not a label followed by a break
+            (Some("静か（弱）"), "quiet.wav"),
+            (Some("ささやき声で"), "calm.wav"),
+            (Some("無音"), "calm.wav"),
+            (Some(""), "calm.wav"),
+            (None, "calm.wav"),
+        ] {
+            assert_eq!(v.for_instruct(ins).ref_audio, want, "{ins:?}");
+        }
+        assert_eq!(v.style_label(Some("静か（弱）")), Some("静か"));
+        assert_eq!(VoiceRef::default().for_instruct(Some("怒り")), &VoiceRef::default());
+    }
+
+    #[test]
+    fn voice_styles_round_trip_and_are_checked() {
+        let mut s = script();
+        let mut v = styled();
+        v.styles.remove("無音");
+        s.characters.insert("a".into(), Character { voice: Some(v.clone()), ..Default::default() });
+        assert!(errors(&s).is_empty(), "{:?}", s.validate());
+        let j = s.to_json();
+        assert!(j.contains("\"styles\"") && j.contains("angry.wav"), "{j}");
+        assert_eq!(Script::from_json(&j).unwrap(), s);
+        // a voice without styles writes no `styles` key (older readers see the same file)
+        assert!(!script().to_json().contains("styles"));
+        // a style that cannot speak, an empty label, too many styles, nested styles
+        v.styles.insert("無音".into(), VoiceRef::default());
+        v.styles.insert(" ".into(), VoiceRef { speaker: Some("x".into()), ..Default::default() });
+        s.characters.insert("a".into(), Character { voice: Some(v.clone()), ..Default::default() });
+        let e = errors(&s);
+        assert!(e.iter().any(|m| m.contains("style `無音` needs a refAudio")), "{e:?}");
+        assert!(e.iter().any(|m| m.contains("label ` ` is empty")), "{e:?}");
+        let mut many = VoiceRef { speaker: Some("x".into()), ..Default::default() };
+        for k in 0..=MAX_STYLES {
+            many.styles.insert(format!("s{k}"), VoiceRef { speaker: Some("x".into()), ..Default::default() });
+        }
+        many.styles.get_mut("s0").map(|st| st.styles.insert("deeper".into(), VoiceRef::default()));
+        s.characters.insert("a".into(), Character { voice: Some(many), ..Default::default() });
+        assert!(errors(&s).iter().any(|m| m.contains("more than 64 voice styles")));
+        assert!(s.validate().iter().any(|p| p.severity == Severity::Warning && p.message.contains("styles of its own")));
+    }
+
     #[test]
     fn a_local_engine_voice_warns_instead_of_failing() {
         let warnings = |s: &Script| s.validate().into_iter().filter(|p| p.severity == Severity::Warning).map(|p| p.message).collect::<Vec<_>>();
@@ -663,6 +866,85 @@ mod tests {
         let e = errors(&s);
         assert!(e.iter().any(|m| m.contains("reading longer")), "{e:?}");
         assert!(e.iter().any(|m| m.contains("instruct longer")), "{e:?}");
+    }
+
+    #[test]
+    fn movies_insets_places_and_transitions_are_checked() {
+        let s = Script::from_json(
+            r#"{"characters": {"m": {"name": "m"}}, "scenes": [{"id": "s", "transition": "fade", "lines": [
+                {"id": "v", "kind": "direction", "video": "mv/op.mp4"},
+                {"id": "c", "kind": "narration", "text": "x", "subCg": "cg/a.png", "subCgAnchor": [0.5, 0.25]},
+                {"id": "l", "speaker": "m", "text": "x", "slot": 1}]}]}"#,
+        )
+        .unwrap();
+        assert!(errors(&s).is_empty(), "{:?}", s.validate());
+        assert!(s.scenes[0].fades_in());
+        assert_eq!(s.scenes[0].lines[1].sub_cg_anchor, Some([0.5, 0.25]));
+        assert_eq!(Script::from_json(&s.to_json()).unwrap(), s);
+        let mut bad = s.clone();
+        bad.scenes[0].transition = Some("wipe".into());
+        bad.scenes[0].lines[2].slot = Some(4);
+        bad.scenes[0].lines[1].sub_cg_anchor = Some([f64::NAN, 2.0]);
+        bad.scenes[0].lines[0].video = Some(" ".into());
+        let e = errors(&bad);
+        for want in ["transition `wipe`", "slot must be", "subCgAnchor", "empty video"] {
+            assert!(e.iter().any(|m| m.contains(want)), "{want}: {e:?}");
+        }
+        assert!(!bad.scenes[0].fades_in());
+        // a video on a spoken line is a warning: it is not shown there
+        let mut w = s.clone();
+        w.scenes[0].lines[2].video = Some("mv/op.mp4".into());
+        assert!(w.validate().iter().any(|p| p.severity == Severity::Warning && p.message.contains("direction line")));
+        // a slot that does not fit the type is a parse error, not a crash
+        assert!(Script::from_json(r#"{"scenes": [{"id": "s", "lines": [{"id": "l", "kind": "narration", "text": "x", "slot": -1}]}]}"#).is_err());
+    }
+
+    #[test]
+    fn a_line_that_is_not_spoken_is_still_subtitled() {
+        let s = Script::from_json(
+            r#"{"characters": {"m": {"name": "m"}}, "scenes": [{"id": "s", "lines": [
+                {"id": "a", "kind": "narration", "text": "ガタッ。", "spoken": false, "sfx": "se/door.wav"},
+                {"id": "b", "speaker": "m", "text": "待って。"},
+                {"id": "c", "speaker": "m", "text": "ぐぅ～。", "spoken": false, "voiceFile": "v/c.wav"},
+                {"id": "d", "kind": "direction", "spoken": false},
+                {"id": "e", "kind": "narration", "text": " ", "spoken": false}]}]}"#,
+        )
+        .unwrap();
+        let l = &s.scenes[0].lines;
+        assert!(!l[0].is_spoken() && l[0].shows_text());
+        assert!(l[1].is_spoken() && l[1].shows_text() && l[1].spoken.is_none());
+        assert!(!l[3].is_spoken() && !l[3].shows_text());
+        // written back only where it was given
+        let j = s.to_json();
+        assert_eq!(j.matches("\"spoken\"").count(), 4, "{j}");
+        assert_eq!(Script::from_json(&j).unwrap(), s);
+        let w: Vec<_> = s.validate().into_iter().filter(|p| p.severity == Severity::Warning).map(|p| (p.line.unwrap_or_default(), p.message)).collect();
+        assert!(w.iter().any(|(l, m)| l == "c" && m.contains("voiceFile is not played")), "{w:?}");
+        assert!(w.iter().any(|(l, m)| l == "d" && m.contains("changes nothing")), "{w:?}");
+        // an unspoken line still needs its text (or it is a direction)
+        assert!(errors(&s).iter().any(|m| m.contains("empty text")), "{:?}", s.validate());
+        assert!(Script::from_json(r#"{"scenes": [{"id": "s", "lines": [{"id": "l", "text": "x", "spoken": "no"}]}]}"#).is_err());
+    }
+
+    #[test]
+    fn a_line_of_punctuation_only_is_subtitled_and_not_spoken() {
+        let s = Script::from_json(
+            r#"{"characters": {"m": {"name": "m", "voice": {"refAudio": "m.wav"}}}, "scenes": [{"id": "s", "lines": [
+                {"id": "a", "speaker": "m", "text": "！！！！！！！！"},
+                {"id": "b", "speaker": "m", "kind": "monologue", "text": "（‥‥！？）"},
+                {"id": "c", "speaker": "m", "text": "‥‥‥‥。", "voiceFile": "v/gasp.wav"},
+                {"id": "d", "speaker": "m", "text": "‥‥え？"},
+                {"id": "e", "speaker": "m", "text": "７！"},
+                {"id": "f", "speaker": "m", "text": "！？", "reading": "なに"},
+                {"id": "g", "speaker": "m", "text": "――！？", "voiceFile": " "}]}]}"#,
+        )
+        .unwrap();
+        let spoken: Vec<bool> = s.scenes[0].lines.iter().map(ScriptLine::is_spoken).collect();
+        // nothing to say and no recording: a caption only; a recorded gasp is still played
+        assert_eq!(spoken, [false, false, true, true, true, true, false]);
+        assert!(s.scenes[0].lines.iter().all(ScriptLine::shows_text));
+        // not a problem of the script: nothing asks for a voice of such a line
+        assert!(errors(&s).is_empty(), "{:?}", s.validate());
     }
 
     #[test]

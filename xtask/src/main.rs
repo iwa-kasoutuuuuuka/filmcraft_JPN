@@ -13,9 +13,12 @@
 //!   what was made, reused or skipped.
 //! - `ico <out.ico> <in.png>…`: pack PNGs into a Windows `.ico` (used by `packaging/icons.sh`).
 //! - `ci`: fmt check, clippy -D warnings, tests, layers, assets, wasm.
+//! - `smoke [--seconds N] [--audio auto|device|null|off] [--no-build]`: the headless playback +
+//!   H.264 export smoke test of the desktop app, checked with ffprobe (see `smoke.rs`).
 
 mod ico;
 mod parity;
+mod smoke;
 mod version;
 
 use std::process::{Command, ExitCode};
@@ -42,6 +45,7 @@ const LAYERS: &[(&str, u8)] = &[
     ("h264enc", 0),
     ("av1enc", 0),
     ("hevc", 0),
+    ("hevcenc", 0),
     ("vp9", 0),
     ("prores", 0),
     ("mjpeg", 0),
@@ -480,6 +484,7 @@ fn main() -> ExitCode {
         "assets" => assets(),
         "fixtures" => fixtures(&std::env::args().skip(2).collect::<Vec<_>>()),
         "ci" => ci(),
+        "smoke" => smoke::run(&std::env::args().skip(2).collect::<Vec<_>>()),
         "bench" => bench(),
         "bench-playback" => bench_playback(),
         "web" => web(&std::env::args().skip(2).collect::<Vec<_>>()),
@@ -496,7 +501,7 @@ fn main() -> ExitCode {
             ico::run(&rest.iter().map(String::as_str).collect::<Vec<_>>())
         }
         _ => Err(
-            "usage: cargo xtask <layers|assets|wasm|web [--dev] [--serve PORT]|fixtures [crate…]|ico OUT IN…|version [set X.Y.Z]|parity [--check] [--commands] [--menus PATH]|ci|bench [args]|bench-playback [args]>"
+            "usage: cargo xtask <layers|assets|wasm|web [--dev] [--serve PORT]|fixtures [crate…]|ico OUT IN…|version [set X.Y.Z]|parity [--check] [--commands] [--menus PATH]|ci|smoke [--seconds N] [--audio auto|device|null|off] [--no-build]|bench [args]|bench-playback [args]>"
                 .into(),
         ),
     };

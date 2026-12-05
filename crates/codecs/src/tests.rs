@@ -88,6 +88,30 @@ fn mp3_file_decodes() {
     assert!(a.peaks()[0] > 0.1);
 }
 
+/// Regression: an MP3's encoder delay and padding (LAME tag) were played: a beep at 1.0 s came
+/// 1105 samples late and a 3 s file lasted 3.045 s.
+#[test]
+fn mp3_is_gapless() {
+    let Some(b) =
+        fixture("beep.mp3", &["-f", "lavfi", "-i", "aevalsrc='0.8*sin(2*PI*1000*t)*between(t,1,1.06)':s=48000:d=3", "-c:a", "libmp3lame", "-b:a", "192k"])
+    else {
+        return;
+    };
+    let src = crate::open_bytes("beep.mp3", b.clone()).unwrap();
+    let d = src.info().duration.seconds();
+    assert!((d - 3.0).abs() < 0.002, "{d} s");
+    let a = src.audio(0, 96_000, 48_000).unwrap();
+    let first = a.channels[0].iter().position(|v| v.abs() > 0.25).unwrap();
+    assert!(first.abs_diff(48_000) < 48, "beep at sample {first}");
+    // a LAME tag claiming more delay + padding (8190 samples) than a 50 ms file has is ignored
+    let Some(short) = fixture("short.mp3", &["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:d=0.05", "-c:a", "libmp3lame"]) else { return };
+    let mut bad = short.to_vec();
+    let at = bad.windows(4).position(|w| matches!(w, b"LAME" | b"Lavc" | b"Lavf")).expect("a LAME / Lavc tag");
+    bad[at + 21..at + 24].copy_from_slice(&[0xFF, 0xFF, 0xFF]);
+    let src = crate::open_bytes("bad tag.mp3", bad.into()).unwrap();
+    assert!(src.info().duration.seconds() > 0.05, "{}", src.info().duration.seconds());
+}
+
 #[test]
 fn aiff_file_decodes() {
     // 0.1 s of 48 kHz 16-bit stereo PCM: left a ramp, right silent (AIFF, big-endian samples)

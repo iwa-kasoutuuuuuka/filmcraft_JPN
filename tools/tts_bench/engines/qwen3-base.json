@@ -1,0 +1,20 @@
+{
+  "name": "qwen3-base",
+  "title": "Qwen3-TTS 12Hz 1.7B Base (voice cloning)",
+  "python": "E:/Zfilmcraft_JPN/tools/qwen3-tts/.venv/Scripts/python.exe",
+  "script": "E:/Zfilmcraft_JPN/tools/tts_bench/wrappers/qwen3_tts.py",
+  "args": ["--mode", "base"],
+  "cwd": "E:/Zfilmcraft_JPN/tools/qwen3-tts",
+  "env": {"HF_HOME": "C:/Users/Gisa_M3/.cache/huggingface"},
+  "capabilities": {"clone": true, "presets": [], "design": false, "instruct": false,
+                   "accentControl": false, "frontEnd": "model", "languages": ["ja", "en", "zh", "ko"]},
+  "sampleRate": 24000,
+  "measured": {"loadSeconds": 14.1, "vramGb": 5.16, "secondsPerChar": 0.77},
+  "source": {"code": "https://github.com/QwenLM/Qwen3-TTS (pip qwen-tts 0.1.1, no git commit recorded in the install)",
+             "weights": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base@fd4b254389122332181a7c3db7f27e918eec64e3"},
+  "licence": {"code": "Apache-2.0", "weights": "Apache-2.0",
+              "seenAt": ["https://github.com/QwenLM/Qwen3-TTS", "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base"]},
+  "watermark": "none (not mentioned in the model card or the repository page)",
+  "changes": ["none: existing install used read-only (torch 2.12.0.dev20260408+cu128, qwen-tts 0.1.1)"],
+  "notes": "Descriptor has an extra `args` list (wrapper arguments to append). Weights live in the default Hugging Face cache on C: (shared with other work; not moved). Do not set HF_HUB_OFFLINE=1: the library asks the Hub for a file listing and fails offline; with the Hub unreachable it falls back to the cache by itself. secondsPerChar = sum of elapsed / sum of characters over the three smoke lines, first line includes the reference-voice prompt computation and warm-up (lines 2-3 only: 0.56); measured while the PC was busy, see STATUS/qwen3.md. Seeds: global torch seed set once per run; per-line seeds are not controllable. Clone quality needs refText. The newer helper with --batch can be tried with --helper <path> --batch N (wrapper args)."
+}

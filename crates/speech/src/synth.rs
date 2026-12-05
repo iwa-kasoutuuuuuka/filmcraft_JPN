@@ -275,7 +275,15 @@ pub struct ExternalSynthesizer {
     /// How long the script may print nothing before it is stopped (a stalled download or a hung
     /// GPU). Model downloads print nothing on stdout, so this is generous.
     pub idle_timeout: std::time::Duration,
+    /// Random seed of the first take (None: the model's own randomness, a new take every time).
+    pub seed: Option<u64>,
+    /// Takes made of each line (1..=[`MAX_TAKES`]); the script keeps the one that looks least broken
+    /// (its length nearest the takes' median, the least long silence) and reports them all.
+    pub takes: u32,
 }
+
+/// The most takes [`ExternalSynthesizer::takes`] asks for.
+pub const MAX_TAKES: u32 = 8;
 
 /// The default [`ExternalSynthesizer::idle_timeout`].
 pub const IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
@@ -315,7 +323,7 @@ impl ExternalSynthesizer {
                 roots.into_iter().map(|r| r.join(SCRIPT_RELATIVE)).find(|p| p.is_file())
             })
             .unwrap_or_else(|| PathBuf::from(SCRIPT_RELATIVE));
-        Self { python, script, model: None, device: None, language: None, idle_timeout: IDLE_TIMEOUT }
+        Self { python, script, model: None, device: None, language: None, idle_timeout: IDLE_TIMEOUT, seed: None, takes: 1 }
     }
 
     /// Whether the script file exists (the interpreter is only known once it runs).
@@ -382,6 +390,12 @@ impl ExternalSynthesizer {
             if let Some(lang) = &l.language {
                 j["language"] = json!(lang);
             }
+            if let Some(seed) = self.seed {
+                j["seed"] = json!(seed);
+            }
+            if self.takes > 1 {
+                j["takes"] = json!(self.takes.min(MAX_TAKES));
+            }
             writeln!(f, "{j}")?;
         }
         Ok(path)
@@ -391,10 +405,18 @@ impl ExternalSynthesizer {
 impl Synthesizer for ExternalSynthesizer {
     fn id(&self) -> String {
         // the script's name is part of the id: another script (another model) is another voice
-        match self.script.file_name() {
+        let mut id = match self.script.file_name() {
             Some(n) => format!("qwen3-tts:{}", n.to_string_lossy()),
             None => "qwen3-tts".into(),
+        };
+        // a fixed seed or best-of-N is another output: another cache key (the default keeps the old one)
+        if let Some(seed) = self.seed {
+            id.push_str(&format!(":seed{seed}"));
         }
+        if self.takes > 1 {
+            id.push_str(&format!(":best{}", self.takes.min(MAX_TAKES)));
+        }
+        id
     }
 
     fn synthesize(&self, lines: &[Line], progress: ProgressFn) -> Result<Outcome, SpeechError> {
@@ -610,7 +632,37 @@ mod tests {
     fn fake() -> Option<ExternalSynthesizer> {
         let python = python()?;
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/qwen3-tts/tests/fake_tts.py");
-        Some(ExternalSynthesizer { python, script, model: None, device: None, language: Some("Japanese".into()), idle_timeout: IDLE_TIMEOUT })
+        Some(ExternalSynthesizer {
+            python,
+            script,
+            model: None,
+            device: None,
+            language: Some("Japanese".into()),
+            idle_timeout: IDLE_TIMEOUT,
+            seed: None,
+            takes: 1,
+        })
+    }
+
+    #[test]
+    fn a_seed_and_takes_go_to_every_job_and_into_the_cache_id() {
+        let dir = std::env::temp_dir().join(format!("filmcraft-synth-seed-{}", std::process::id()));
+        let plain = ExternalSynthesizer::discover(None, None);
+        let base_id = plain.id();
+        let e = ExternalSynthesizer { seed: Some(42), takes: 3, ..plain.clone() };
+        assert_eq!(e.id(), format!("{base_id}:seed42:best3"));
+        assert_eq!(ExternalSynthesizer { takes: 99, ..plain.clone() }.id(), format!("{base_id}:best{MAX_TAKES}"));
+        let lines = vec![line("a", "こんにちは", &dir.join("a.wav"))];
+        let jobs = e.write_jobs(&lines).unwrap();
+        let text = std::fs::read_to_string(&jobs).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let j: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+        assert_eq!((j["seed"].as_u64(), j["takes"].as_u64()), (Some(42), Some(3)));
+        // the default writes neither
+        let jobs = plain.write_jobs(&lines).unwrap();
+        let text = std::fs::read_to_string(&jobs).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!text.contains("\"seed\"") && !text.contains("\"takes\""), "{text}");
     }
 
     #[test]

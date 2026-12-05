@@ -195,6 +195,36 @@ GPU's limited-range normalisation of deeper-than-8-bit YUV was found to be ≈0.
 | scenario | before (2 runs) | after (2 runs) | UI p95 ms |
 |---|---|---|---|
 | `hlg-grade`: the Lumetri grade on 1080p30 HEVC Main 10 HLG media in an HLG sequence | 125/67, 126/66 | **192/0, 192/0** | 27.1, 28.4 → **5.4, 4.7** |
+## Results (HW3: Windows GPU pictures, read-back → shared texture, #30)
+
+Hardware-decoded pictures now reach the compositor without a trip through system memory
+(`crates/platform/src/d3dshare.rs`, ADR 0001 amendment 3): Media Foundation's picture is copied
+on the GPU into a shared NV12 texture that the wgpu (Direct3D 12) compositor samples in place,
+instead of being mapped, deinterleaved into planes and uploaded again (~12 MB of CPU copies per
+2160p picture each way).
+
+`bench --sections playback --only h264-2160 --hw on`, the same release build with
+`FILMCRAFT_GPU_FRAMES=0` (read-back) and `1` (GPU pictures), alternated, 2 rounds each,
+2026-12-04, AMD Ryzen 9 9950X3D (32 threads), NVIDIA GeForce RTX 5080, Windows 11 Pro 26300.
+**Not an idle machine:** another job kept the GPU at 86–100 % (11 GB) and other agents were
+building; absolute times are inflated, the off/on pairs ran under the same load. 192 frames each.
+
+| case | shown/dropped off → on | CPU ms / frame off → **on** | decode ms / job off → **on** | UI p95 ms off → **on** |
+|---|---|---|---|---|
+| H.264 2160p Full | 192/0 → 192/0 | 6.3, 5.7 → **2.2, 2.4** (−62 %) | 12.2, 11.9 → **8.7, 8.8** (−27 %) | 3.6, 2.6 → **1.4, 1.4** |
+| H.264 2160p 1/2 | 192/0 → 192/0 | 6.8, 7.1 → **5.9, 2.5** | 8.0, 8.3 → **6.2, 6.5** | 2.4, 2.5 → 2.5, 2.0 |
+| H.264 2160p 1/4 | 192/0 → 192/0 | 6.7, 6.8 → 9.8, 5.5 | 8.6, 8.2 → 8.2, 7.8 | 2.2, 2.2 → 2.1, 1.9 |
+
+At 1/2 and 1/4 the reduced-resolution paths already uploaded less, so the saving is smaller and
+within the noise of this load (draft rows, which decode in software, are left out). In the live
+app (`filmcraft --control`, the same 10 s 2160p H.264 clip in a sequence of its own, 8 s of play,
+`perf.stats` diff): 189 shown / 0 dropped both ways, every picture decoded in hardware; process
+CPU **2.25 s → 0.98 s** (11.9 → **5.2 ms** per frame shown).
+
+HEVC: this machine has no HEVC Video Extensions, so 2160p HEVC decodes in software here (the
+parity tests skip with a note) and the GPU-picture path is untested on HEVC / P010; the code takes
+P010 the same way when the system decodes HEVC Main 10 in hardware.
+
 ## Results (Windows: Media Foundation read-back, before → after)
 
 `cargo xtask bench --sections playback --only h264-1080|h264-2160 --hw on|off` (release, GPU

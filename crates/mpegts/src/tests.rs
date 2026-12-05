@@ -171,6 +171,41 @@ fn transport_stream_units_round_trip() {
     }
 }
 
+/// An ADTS frame: AAC-LC, 48 kHz, stereo, `n` payload bytes.
+fn adts_frame(k: u8, n: usize) -> Vec<u8> {
+    let len = 7 + n;
+    let mut v = vec![0xFF, 0xF1, 0x4C, 0x80 | (len >> 11) as u8, (len >> 3) as u8, ((len & 7) << 5) as u8 | 0x1F, 0xFC];
+    v.extend((0..n).map(|i| (i as u8) ^ k));
+    v
+}
+
+/// Regression: an AVCHD-style (192-byte packet) stream whose AAC is declared as private data
+/// (stream_type 0x06, no descriptor) lost its sound: the stream was "unknown" and not audio.
+#[test]
+fn private_data_streams_with_adts_or_mpeg_audio_are_audio() {
+    for m2ts in [true, false] {
+        let mut mux = TsMux::new(m2ts);
+        mux.psi(&[(0x06, 0x1100), (0x06, 0x1101), (0x06, 0x1102)]);
+        for k in 0..3u8 {
+            let aac: Vec<u8> = [adts_frame(2 * k, 200), adts_frame(2 * k + 1, 150)].concat();
+            mux.pes(0x1100, &pes(0xC0, Some(90_000 + 3840 * k as i64), None, &aac, true));
+            mux.pes(0x1101, &pes(0xC1, Some(90_000 + 2160 * k as i64), None, &mp2_frame(k), true));
+            // private stream 1 (0xBD) is not sniffed: it stays unknown
+            mux.pes(0x1102, &pes(0xBD, Some(90_000), None, &adts_frame(k, 20), true));
+        }
+        let data = mux.out;
+        let f = open(&data).unwrap();
+        let a = f
+            .find(Kind::Audio, |c| *c == Codec::AacAdts)
+            .unwrap_or_else(|| panic!("AAC found ({m2ts}): {:?}", f.streams.iter().map(|s| &s.codec).collect::<Vec<_>>()));
+        assert_eq!(f.streams[a].units.len(), 6, "one unit per ADTS frame");
+        assert_eq!(f.read_unit(&data, a, 3).unwrap(), adts_frame(3, 150));
+        let m = f.find(Kind::Audio, |c| *c == Codec::MpegAudio).unwrap();
+        assert_eq!(f.streams[m].units.len(), 3);
+        assert_eq!(f.streams[2].codec, Codec::Unknown(6));
+    }
+}
+
 #[test]
 fn program_stream_units_round_trip() {
     // packs of ≤ 2048 bytes: frames are split across PES packets

@@ -147,6 +147,18 @@ fn every_builtin_preset_exports_and_ffprobe_confirms() {
                 }
                 continue;
             }
+            // AV1 in WebM (video only) or Matroska (+ AAC)
+            "av1" if matches!(settings["multiplexer"].as_str(), Some("webm" | "matroska")) => {
+                assert!(fmt_name.contains("matroska"), "{name}: {fmt_name}");
+                let v = stream(&j, "video").unwrap_or_else(|| panic!("{name}: no video"));
+                assert_eq!(v["codec_name"], "av1", "{name}");
+                assert_eq!((v["width"].as_u64().unwrap(), v["height"].as_u64().unwrap()), (w, h), "{name}");
+                match stream(&j, "audio") {
+                    Some(a) => assert_eq!(a["codec_name"], "aac", "{name}"),
+                    None => assert_eq!(settings["includeAudio"], false, "{name}: no audio"),
+                }
+                continue;
+            }
             _ => {}
         }
         let v = stream(&j, "video").unwrap_or_else(|| panic!("{name}: no video"));
@@ -168,7 +180,8 @@ fn every_builtin_preset_exports_and_ffprobe_confirms() {
             "av1" => {
                 assert!(fmt_name.contains("mp4"), "{name}: {fmt_name}");
                 assert_eq!(v["codec_name"], "av1", "{name}");
-                assert_eq!(v["pix_fmt"], "yuv420p", "{name}");
+                let pix = if settings["tenBit"] == true { "yuv420p10le" } else { "yuv420p" };
+                assert_eq!(v["pix_fmt"], pix, "{name}");
                 assert_eq!(a["codec_name"], "aac", "{name}");
             }
             "prores" => {
