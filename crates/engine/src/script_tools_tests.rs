@@ -539,3 +539,12 @@ fn switching_a_voice_back_restores_the_earlier_takes() {
     assert_eq!(again["synthesized"], json!(0), "{again}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn parent_components_fold_lexically_on_every_platform() {
+    use crate::script_tools::fold_parents;
+    let p = PathBuf::from("/a/b/../c/./d/../story.json");
+    assert_eq!(fold_parents(&p), PathBuf::from("/a/c/story.json"));
+    // more `..` than components: kept, never a panic
+    assert_eq!(fold_parents(&PathBuf::from("../../x")), PathBuf::from("../../x"));
+}

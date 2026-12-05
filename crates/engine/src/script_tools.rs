@@ -467,10 +467,35 @@ fn legacy_reference_paths(l: &Loaded, rel: Option<&str>) -> Vec<String> {
         return out;
     }
     if let Ok(abs) = std::path::absolute(&l.dir) {
-        let abs = abs.to_string_lossy().to_string();
+        // `absolute` folds `..` on Windows but not on Unix: a script given as `../x/story.json`
+        // was written into older hashes without them
+        let abs = fold_parents(&abs).to_string_lossy().to_string();
         let slashed = abs.replace('\\', "/");
         for dir in [abs, slashed] {
-            out.push(PathBuf::from(dir).join(rel).to_string_lossy().to_string());
+            let p = PathBuf::from(dir).join(rel).to_string_lossy().to_string();
+            if !out.contains(&p) {
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
+/// `p` with each `..` taking off the component before it (lexically, no file system access).
+pub(crate) fn fold_parents(p: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            std::path::Component::ParentDir => {
+                // only a named component is taken off: never the root, a prefix or another `..`
+                if matches!(out.components().next_back(), Some(std::path::Component::Normal(_))) {
+                    out.pop();
+                } else if !out.has_root() {
+                    out.push(c);
+                }
+            }
+            std::path::Component::CurDir => {}
+            _ => out.push(c),
         }
     }
     out

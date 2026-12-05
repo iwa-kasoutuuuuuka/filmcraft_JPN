@@ -56,7 +56,9 @@ jobs:
       # smaller `ffmpeg` package leaves out.
       - name: Windows test oracles
         if: runner.os == 'Windows'
-        run: choco install ffmpeg-full -y --no-progress
+        # pinned: the oracles compare bit-for-bit, and 9.1.0's DNxHR HQX output decodes differently
+        # (under investigation); move up only with every oracle test green on the new version
+        run: choco install ffmpeg-full --version 9.0.2 -y --no-progress
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
