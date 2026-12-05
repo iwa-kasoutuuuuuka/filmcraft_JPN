@@ -7,15 +7,15 @@ use std::sync::Arc;
 use filmcraft_media::FrameRequest;
 use filmcraft_time::{TICKS_PER_SECOND, Tick};
 
-fn ffmpeg() -> Option<&'static str> {
-    ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"].into_iter().find(|p| std::path::Path::new(p).exists())
+/// ffmpeg from `filmcraft-testkit` (PATH, `FILMCRAFT_FFMPEG`, well-known directories), or `None`
+/// after printing `SKIPPED`; a failure with `FILMCRAFT_REQUIRE_ORACLES=1` (CI). Used to look only
+/// in Unix directories, so on Windows every test here skipped silently.
+fn ffmpeg() -> Option<PathBuf> {
+    filmcraft_testkit::ffmpeg_or_skip("codecs")
 }
 
 fn fixture(name: &str, args: &[&str]) -> Option<Arc<[u8]>> {
-    let ff = ffmpeg().or_else(|| {
-        eprintln!("ffmpeg not found; skipping");
-        None
-    })?;
+    let ff = ffmpeg()?;
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/fixtures/codecs");
     std::fs::create_dir_all(&dir).ok()?;
     let out = dir.join(name);
@@ -106,7 +106,11 @@ fn mp3_is_gapless() {
     // a LAME tag claiming more delay + padding (8190 samples) than a 50 ms file has is ignored
     let Some(short) = fixture("short.mp3", &["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:d=0.05", "-c:a", "libmp3lame"]) else { return };
     let mut bad = short.to_vec();
-    let at = bad.windows(4).position(|w| matches!(w, b"LAME" | b"Lavc" | b"Lavf")).expect("a LAME / Lavc tag");
+    // the encoder tag that follows the Xing / Info header, not the `Lavf` of ffmpeg's ID3v2
+    // `TSSE` frame at the start of the file (patching that one changed nothing and the file kept
+    // its exact 50 ms)
+    let info = bad.windows(4).position(|w| matches!(w, b"Xing" | b"Info")).expect("a Xing / Info header");
+    let at = info + bad[info..].windows(4).position(|w| matches!(w, b"LAME" | b"Lavc")).expect("a LAME / Lavc tag");
     bad[at + 21..at + 24].copy_from_slice(&[0xFF, 0xFF, 0xFF]);
     let src = crate::open_bytes("bad tag.mp3", bad.into()).unwrap();
     assert!(src.info().duration.seconds() > 0.05, "{}", src.info().duration.seconds());
