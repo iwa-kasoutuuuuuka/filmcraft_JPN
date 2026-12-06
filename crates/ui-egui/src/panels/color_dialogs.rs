@@ -2,9 +2,12 @@
 //! Management… (working space, wide gamut, Auto Tone Map Media). Each applies one engine command
 //! on OK, so it is a single undo step. Automation ids: `colorDialog.space.<id>`,
 //! `colorDialog.working.<id>`, `colorDialog.wideGamut`, `colorDialog.autoToneMap`,
-//! `colorDialog.fieldOrder.<id>`, `colorDialog.fieldOrder.detect`, `colorDialog.vhs.enabled`,
+//! `colorDialog.fieldOrder.<id>`, `colorDialog.fieldOrder.detect`, `colorDialog.vhs.section` (folds
+//! the VHS Repair controls open), `colorDialog.vhs.enabled`,
 //! `colorDialog.vhs.lines`, `colorDialog.vhs.fill.<black|extend>`, `colorDialog.vhs.chromaDelay`,
-//! `colorDialog.vhs.black`, `colorDialog.vhs.white`, `colorDialog.vhs.analyze`,
+//! `colorDialog.vhs.black`, `colorDialog.vhs.white`, `colorDialog.vhs.lineJitter`,
+//! `colorDialog.vhs.chromaBleed`, `colorDialog.vhs.dropouts`, `colorDialog.vhs.dotCrawl`,
+//! `colorDialog.vhs.flicker`, `colorDialog.vhs.denoise`, `colorDialog.vhs.analyze`,
 //! `colorDialog.ok`, `colorDialog.cancel`. Interpret Footage's VHS Repair is applied with a second
 //! command (`clip.vhsRepair`) only when it was changed.
 
@@ -91,48 +94,56 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                 .resizable(false)
                 .default_width(380.0)
                 .show(ctx, |ui| {
-                    ui.label(
-                        egui::RichText::new(crate::tf!("Color Management · {n} item{}", "カラーマネジメント · {n} 項目{:.0}", if n == 1 { "" } else { "s" }))
+                    // the body scrolls on small screens; OK / Cancel stay visible
+                    let max_h = (ctx.content_rect().height() - 140.0).max(200.0);
+                    egui::ScrollArea::vertical().id_salt("colorDialog.interpret.body").max_height(max_h).show(ui, |ui| {
+                        ui.label(
+                            egui::RichText::new(crate::tf!(
+                                "Color Management · {n} item{}",
+                                "カラーマネジメント · {n} 項目{:.0}",
+                                if n == 1 { "" } else { "s" }
+                            ))
                             .strong(),
-                    );
-                    ui.label(crate::tf!(
-                        "Media colour space (from file metadata): {detected}",
-                        "メディアのカラースペース(ファイルのメタデータより): {detected}"
-                    ));
-                    ui.add_space(4.0);
-                    ui.label(crate::i18n::t("Override media colour space:", "メディアのカラースペースを上書き:"));
-                    if radio(app, ui, "colorDialog.space.auto", color_space == "auto", "Use file metadata") {
-                        *color_space = "auto".into();
-                    }
-                    egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
-                        for cs in ColorSpace::ALL {
-                            if radio(app, ui, &format!("colorDialog.space.{}", cs.id()), color_space == cs.id(), cs.label()) {
-                                *color_space = cs.id().into();
+                        );
+                        ui.label(crate::tf!(
+                            "Media colour space (from file metadata): {detected}",
+                            "メディアのカラースペース(ファイルのメタデータより): {detected}"
+                        ));
+                        ui.add_space(4.0);
+                        ui.label(crate::i18n::t("Override media colour space:", "メディアのカラースペースを上書き:"));
+                        if radio(app, ui, "colorDialog.space.auto", color_space == "auto", "Use file metadata") {
+                            *color_space = "auto".into();
+                        }
+                        egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                            for cs in ColorSpace::ALL {
+                                if radio(app, ui, &format!("colorDialog.space.{}", cs.id()), color_space == cs.id(), cs.label()) {
+                                    *color_space = cs.id().into();
+                                }
+                            }
+                        });
+                        ui.add_space(6.0);
+                        ui.label(egui::RichText::new(crate::i18n::t("Field Order", "フィールドオーダー")).strong());
+                        let fo_auto = field_order.is_empty() || field_order == "auto";
+                        if radio(app, ui, "colorDialog.fieldOrder.auto", fo_auto, "Auto (file metadata, else measured from the pictures)") {
+                            *field_order = "auto".into();
+                        }
+                        for o in filmcraft_project::SourceFieldOrder::ALL {
+                            if radio(app, ui, &format!("colorDialog.fieldOrder.{}", o.id()), field_order == o.id(), o.label()) {
+                                *field_order = o.id().into();
                             }
                         }
-                    });
-                    ui.add_space(6.0);
-                    ui.label(egui::RichText::new(crate::i18n::t("Field Order", "フィールドオーダー")).strong());
-                    let fo_auto = field_order.is_empty() || field_order == "auto";
-                    if radio(app, ui, "colorDialog.fieldOrder.auto", fo_auto, "Auto (file metadata, else measured from the pictures)") {
-                        *field_order = "auto".into();
-                    }
-                    for o in filmcraft_project::SourceFieldOrder::ALL {
-                        if radio(app, ui, &format!("colorDialog.fieldOrder.{}", o.id()), field_order == o.id(), o.label()) {
-                            *field_order = o.id().into();
+                        let b = ui.button(crate::i18n::tr_ui("Detect from Pictures"));
+                        app.auto.add("colorDialog.fieldOrder.detect", b.rect, "Detect from Pictures");
+                        if b.clicked()
+                            && let Some(i) = items.first()
+                            && let Ok(v) = app.session.execute("media.fieldOrder", json!({"item": i}))
+                            && let Some(o) = v["detected"]["order"].as_str()
+                        {
+                            *field_order = o.into();
                         }
-                    }
-                    let b = ui.button(crate::i18n::tr_ui("Detect from Pictures"));
-                    app.auto.add("colorDialog.fieldOrder.detect", b.rect, "Detect from Pictures");
-                    if b.clicked()
-                        && let Some(i) = items.first()
-                        && let Ok(v) = app.session.execute("media.fieldOrder", json!({"item": i}))
-                        && let Some(o) = v["detected"]["order"].as_str()
-                    {
-                        *field_order = o.into();
-                    }
-                    ui.add_space(6.0);
-                    vhs_section(app, ui, items, vhs);
+                        ui.add_space(6.0);
+                        vhs_section(app, ui, items, vhs);
+                    });
                     let (ok, cancel) = buttons(app, ui);
                     if ok {
                         let fo = if field_order.is_empty() { "auto" } else { field_order.as_str() };
@@ -193,13 +204,28 @@ fn vhs_params(items: &[u64], v: &VhsDraft) -> Value {
         "chromaDelay": v.chroma_delay,
         "black": v.black,
         "white": v.white,
+        "lineJitter": v.line_jitter,
+        "chromaBleed": v.chroma_bleed,
+        "dropouts": v.dropouts,
+        "dotCrawl": v.dot_crawl,
+        "flicker": v.flicker,
+        "denoise": v.denoise,
     })
 }
 
-/// Interpret Footage ▸ VHS Repair: head-switching lines, chroma delay and levels, with Analyze
-/// Pictures filling them in from the first item's frames.
+/// Interpret Footage ▸ VHS Repair: head-switching lines, chroma delay and levels, line jitter,
+/// chroma bleed, dropouts, dot crawl, flicker and noise reduction, with Analyze Pictures filling
+/// them in from the first item's frames.
 fn vhs_section(app: &mut FilmcraftApp, ui: &mut egui::Ui, items: &[u64], v: &mut VhsDraft) {
-    ui.label(egui::RichText::new(crate::i18n::tr_ui("VHS Repair")).strong());
+    // folded unless the repair is on, so the dialog fits small screens
+    let head = egui::CollapsingHeader::new(egui::RichText::new(crate::i18n::tr_ui("VHS Repair")).strong())
+        .id_salt("colorDialog.vhs.section")
+        .default_open(v.enabled)
+        .show(ui, |ui| vhs_controls(app, ui, items, v));
+    app.auto.add("colorDialog.vhs.section", head.header_response.rect, "VHS Repair");
+}
+
+fn vhs_controls(app: &mut FilmcraftApp, ui: &mut egui::Ui, items: &[u64], v: &mut VhsDraft) {
     let r = ui.checkbox(&mut v.enabled, crate::i18n::tr_ui("Repair this capture"));
     app.auto.add("colorDialog.vhs.enabled", r.rect, "Repair this capture");
     ui.add_enabled_ui(v.enabled, |ui| {
@@ -230,7 +256,24 @@ fn vhs_section(app: &mut FilmcraftApp, ui: &mut egui::Ui, items: &[u64], v: &mut
             let r = ui.add(egui::DragValue::new(&mut v.white).range(128.0..=320.0).speed(0.2).fixed_decimals(1));
             app.auto.add("colorDialog.vhs.white", r.rect, "White level");
             ui.end_row();
+            ui.label(crate::i18n::tr_ui("Chroma bleed (pixels):"));
+            let r = ui.add(egui::DragValue::new(&mut v.chroma_bleed).range(0.0..=12.0).speed(0.05).fixed_decimals(1));
+            app.auto.add("colorDialog.vhs.chromaBleed", r.rect, "Chroma bleed");
+            ui.end_row();
+            ui.label(crate::i18n::tr_ui("Noise reduction:"));
+            let r = ui.add(egui::DragValue::new(&mut v.denoise).range(0.0..=4.0).speed(0.05).fixed_decimals(2));
+            app.auto.add("colorDialog.vhs.denoise", r.rect, "Noise reduction");
+            ui.end_row();
         });
+        for (id, flag, label) in [
+            ("colorDialog.vhs.lineJitter", &mut v.line_jitter, "Straighten line jitter"),
+            ("colorDialog.vhs.dropouts", &mut v.dropouts, "Fill dropouts"),
+            ("colorDialog.vhs.dotCrawl", &mut v.dot_crawl, "Remove dot crawl"),
+            ("colorDialog.vhs.flicker", &mut v.flicker, "Even out flicker"),
+        ] {
+            let r = ui.checkbox(flag, crate::i18n::tr_ui(label));
+            app.auto.add(id, r.rect, label);
+        }
     });
     let b = ui.button(crate::i18n::tr_ui("Analyze Pictures"));
     app.auto.add("colorDialog.vhs.analyze", b.rect, "Analyze Pictures");
@@ -248,6 +291,12 @@ fn vhs_section(app: &mut FilmcraftApp, ui: &mut egui::Ui, items: &[u64], v: &mut
                     v.chroma_delay = s["chromaDelay"].as_f64().unwrap_or(0.0) as f32;
                     v.black = s["black"].as_f64().unwrap_or(16.0) as f32;
                     v.white = s["white"].as_f64().unwrap_or(235.0) as f32;
+                    v.line_jitter = s["lineJitter"].as_bool().unwrap_or(false);
+                    v.chroma_bleed = (s["chromaBleed"].as_f64().unwrap_or(0.0) as f32).clamp(0.0, 12.0);
+                    v.dropouts = s["dropouts"].as_bool().unwrap_or(false);
+                    v.dot_crawl = s["dotCrawl"].as_bool().unwrap_or(false);
+                    v.flicker = s["flicker"].as_bool().unwrap_or(false);
+                    v.denoise = (s["denoise"].as_f64().unwrap_or(0.0) as f32).clamp(0.0, 4.0);
                 }
             }
             Err(e) => app.ui.status = e.to_string(),

@@ -7,11 +7,13 @@
 //!   answer are left as they are and reported.
 //!
 //! - `clip.vhsRepair {items?, headSwitchLines?, headSwitchFill?, chromaDelay?, black?, white?,
-//!   off?}`: set Interpret Footage ▸ VHS Repair of the selected footage (the values given change,
-//!   the rest stay; `off` clears it). One undo step.
-//! - `clip.analyzeVhs {items?, apply?}`: measure head-switching noise, chroma delay and levels from
-//!   the pictures and (unless `apply` is false) store the suggested repair. Items whose pictures
-//!   show nothing to repair get none.
+//!   lineJitter?, chromaBleed?, dropouts?, dotCrawl?, flicker?, denoise?, off?}`: set Interpret
+//!   Footage ▸ VHS Repair of the selected footage (the values given change, the rest stay; `off`
+//!   clears it). One undo step.
+//! - `clip.analyzeVhs {items?, apply?}`: measure the damage (head-switching noise, chroma delay and
+//!   bleed, levels, line jitter, dropouts, dot crawl, flicker, noise) from the pictures and (unless
+//!   `apply` is false) store the suggested repair. Items whose pictures show nothing to repair get
+//!   none.
 //!
 //! Interpret Footage ▸ Field Order itself is `clip.interpretFootage {fieldOrder}`
 //! ([`crate::color`]); Field Options… (`clip.fieldOptions`) turns on Always Deinterlace.
@@ -52,7 +54,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
             // (set from the Interpret Footage dialog)
             menu: &[],
             shortcut: None,
-            params: r#"{"items":[id]?,"headSwitchLines":int?,"headSwitchFill":"black"|"extend"?,"chromaDelay":number?,"black":number?,"white":number?,"off":bool?}"#,
+            params: r#"{"items":[id]?,"headSwitchLines":int?,"headSwitchFill":"black"|"extend"?,"chromaDelay":number?,"black":number?,"white":number?,"lineJitter":bool?,"chromaBleed":number?,"dropouts":bool?,"dotCrawl":bool?,"flicker":bool?,"denoise":number?,"off":bool?}"#,
             enabled: has_footage,
             run: vhs_repair,
             journal: true,
@@ -163,6 +165,12 @@ pub(crate) fn vhs_json(r: Option<VhsRepair>) -> Value {
             "chromaDelay": r.chroma_delay,
             "black": r.black,
             "white": r.white,
+            "lineJitter": r.line_jitter,
+            "chromaBleed": r.chroma_bleed,
+            "dropouts": r.dropouts,
+            "dotCrawl": r.dot_crawl,
+            "flicker": r.flicker,
+            "denoise": r.denoise,
         }),
     }
 }
@@ -207,8 +215,32 @@ fn vhs_repair(s: &mut Session, p: &Value) -> Result<Value> {
     let delay = ranged(p, "chromaDelay", -32.0, 32.0)?;
     let black = ranged(p, "black", -64.0, 128.0)?;
     let white = ranged(p, "white", 128.0, 320.0)?;
-    if !off && lines.is_none() && fill.is_none() && delay.is_none() && black.is_none() && white.is_none() {
-        return Err(bad("clip.vhsRepair", "nothing to set: give headSwitchLines, headSwitchFill, chromaDelay, black, white or off"));
+    let bleed = ranged(p, "chromaBleed", 0.0, 12.0)?;
+    let denoise = ranged(p, "denoise", 0.0, 4.0)?;
+    let flag = |k: &str| -> Result<Option<bool>> {
+        match p.get(k) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Bool(b)) => Ok(Some(*b)),
+            Some(_) => Err(bad("clip.vhsRepair", format!("`{k}` must be true or false"))),
+        }
+    };
+    let (jitter, dropouts, crawl, flicker) = (flag("lineJitter")?, flag("dropouts")?, flag("dotCrawl")?, flag("flicker")?);
+    let any = lines.is_some()
+        || fill.is_some()
+        || delay.is_some()
+        || black.is_some()
+        || white.is_some()
+        || bleed.is_some()
+        || denoise.is_some()
+        || jitter.is_some()
+        || dropouts.is_some()
+        || crawl.is_some()
+        || flicker.is_some();
+    if !off && !any {
+        return Err(bad(
+            "clip.vhsRepair",
+            "nothing to set: give headSwitchLines, headSwitchFill, chromaDelay, black, white, lineJitter, chromaBleed, dropouts, dotCrawl, flicker, denoise or off",
+        ));
     }
     let set: Vec<(ItemId, Option<VhsRepair>)> = items
         .iter()
@@ -231,6 +263,24 @@ fn vhs_repair(s: &mut Session, p: &Value) -> Result<Value> {
             }
             if let Some(v) = white {
                 r.white = v;
+            }
+            if let Some(v) = bleed {
+                r.chroma_bleed = v;
+            }
+            if let Some(v) = denoise {
+                r.denoise = v;
+            }
+            if let Some(v) = jitter {
+                r.line_jitter = v;
+            }
+            if let Some(v) = dropouts {
+                r.dropouts = v;
+            }
+            if let Some(v) = crawl {
+                r.dot_crawl = v;
+            }
+            if let Some(v) = flicker {
+                r.flicker = v;
             }
             (*id, Some(r))
         })
@@ -259,12 +309,14 @@ fn analyze_vhs(s: &mut Session, p: &Value) -> Result<Value> {
             report.push(json!({"item": id.0, "reason": "no video or offline"}));
             continue;
         };
-        let a = filmcraft_render::fields::analyze_vhs(&src);
+        let interlaced = filmcraft_render::fields::effective_order(&s.project, *id, &src).is_some();
+        let a = filmcraft_render::fields::analyze_vhs(&src, interlaced);
         if a.frames == 0 {
             report.push(json!({"item": id.0, "reason": "the frames are not Y'CbCr video"}));
             continue;
         }
         let g = a.suggestion();
+        let t = a.temporal_suggestion();
         // keep the fill the user chose
         let fill = vhs_of(s, *id).map(|r| r.head_switch_fill).unwrap_or_default();
         let r = VhsRepair {
@@ -273,7 +325,14 @@ fn analyze_vhs(s: &mut Session, p: &Value) -> Result<Value> {
             chroma_delay: (g.chroma_delay * 100.0).round() / 100.0,
             black: (g.black * 2550.0).round() / 10.0,
             white: (g.white * 2550.0).round() / 10.0,
+            line_jitter: g.line_jitter,
+            chroma_bleed: (g.chroma_bleed * 10.0).round() / 10.0,
+            dropouts: t.dropouts,
+            dot_crawl: t.dot_crawl,
+            flicker: t.flicker,
+            denoise: t.denoise,
         };
+        let finite = |v: f32| if v.is_finite() { json!(v) } else { Value::Null };
         report.push(json!({
             "item": id.0,
             "frames": a.frames,
@@ -282,6 +341,15 @@ fn analyze_vhs(s: &mut Session, p: &Value) -> Result<Value> {
             "chromaConfidence": a.chroma_confidence,
             "lumaLow": a.luma_low * 255.0,
             "lumaHigh": a.luma_high * 255.0,
+            "lineJitter": finite(a.jitter),
+            "chromaSoftness": a.chroma_softness.map(finite),
+            "chromaBleed": finite(a.chroma_bleed),
+            "dropoutsPerFrame": finite(a.dropouts),
+            "dotCrawl": a.dot_crawl.map(finite),
+            "flicker": finite(a.flicker),
+            "noise": finite(a.noise * 255.0),
+            "noiseChroma": finite(a.noise_chroma * 255.0),
+            "interlaced": interlaced,
             "suggestion": vhs_json((!r.is_identity()).then_some(r)),
         }));
         set.push((*id, (!r.is_identity()).then_some(r)));

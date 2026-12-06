@@ -163,14 +163,22 @@ fn tape_noise_does_not_move_the_levels() {
 
 #[test]
 fn hostile_values_do_not_panic() {
-    let r = Repair { head_switch_lines: usize::MAX, fill: Fill::Extend, chroma_delay: f32::NAN, black: f32::INFINITY, white: -3.0 };
+    let r = Repair {
+        head_switch_lines: usize::MAX,
+        fill: Fill::Extend,
+        chroma_delay: f32::NAN,
+        black: f32::INFINITY,
+        white: -3.0,
+        line_jitter: true,
+        chroma_bleed: f32::NAN,
+    };
     let s = r.sanitized(480);
     assert_eq!(s.head_switch_lines, 120.min(vhs::MAX_HEAD_SWITCH_LINES));
     assert_eq!((s.chroma_delay, s.black, s.white), (0.0, BLACK, WHITE));
     for f in [YuvPlanes::filled(0, 0, [0.5; 3]), YuvPlanes::filled(1, 1, [0.5; 3]), YuvPlanes { y: Plane::new(8, 8), u: Plane::new(0, 0), v: Plane::new(3, 1) }]
     {
         let _ = r.apply(&f);
-        let _ = Repair { chroma_delay: 1e9, black: 0.0, white: 1.0, head_switch_lines: 3, fill: Fill::Black }.apply(&f);
+        let _ = Repair { chroma_delay: 1e9, black: 0.0, white: 1.0, head_switch_lines: 3, fill: Fill::Black, line_jitter: true, chroma_bleed: 1e9 }.apply(&f);
         let _ = analyze(&[f.clone(), YuvPlanes::filled(4, 4, [0.1; 3])]).suggestion();
     }
     let a = analyze(&[]);

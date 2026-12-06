@@ -15,6 +15,7 @@
 //! | [`head_switch`] | head-switching noise: the bottom lines torn sideways |
 //! | [`dot_crawl`] | composite cross-luma: a fine checker on colour edges that flips every frame |
 //! | [`levels`] | a capture card set to the wrong range: luma black and white off 16 / 235 |
+//! | [`flicker`] | brightness pumping: every frame's luma gain off by a random amount |
 
 use crate::{FieldOrder, Plane, YuvPlanes};
 
@@ -254,6 +255,14 @@ pub fn levels(f: &mut YuvPlanes, black: f32, white: f32) {
     }
 }
 
+/// Brightness flicker: luma above black scaled by `gain` (1 = unchanged).
+pub fn flicker(f: &mut YuvPlanes, gain: f32) {
+    use crate::vhs::BLACK;
+    for v in &mut f.y.data {
+        *v = BLACK + (*v - BLACK) * gain;
+    }
+}
+
 /// How hard to degrade.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vhs {
@@ -270,6 +279,8 @@ pub struct Vhs {
     /// The capture's luma black and white (code values); 16 / 235 = right.
     pub black: f32,
     pub white: f32,
+    /// Standard deviation of the per-frame luma gain (0 = no flicker).
+    pub flicker: f32,
 }
 
 impl Default for Vhs {
@@ -288,6 +299,7 @@ impl Default for Vhs {
             dot_crawl: 0.04,
             black: crate::vhs::BLACK,
             white: crate::vhs::WHITE,
+            flicker: 0.0,
         }
     }
 }
@@ -307,6 +319,7 @@ impl Vhs {
         dot_crawl: 0.0,
         black: crate::vhs::BLACK,
         white: crate::vhs::WHITE,
+        flicker: 0.0,
     };
 
     /// Degrade one (already interlaced) frame, number `index` of its sequence.
@@ -329,6 +342,9 @@ impl Vhs {
         head_switch(f, self.head_switch_lines, rng);
         if self.black != crate::vhs::BLACK || self.white != crate::vhs::WHITE {
             levels(f, self.black, self.white);
+        }
+        if self.flicker > 0.0 {
+            flicker(f, (1.0 + self.flicker * rng.gauss()).clamp(0.5, 1.5));
         }
     }
 

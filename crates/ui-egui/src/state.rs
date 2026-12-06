@@ -752,11 +752,32 @@ pub struct VhsDraft {
     /// 8-bit luma code values mapped to 16 / 235.
     pub black: f32,
     pub white: f32,
+    pub line_jitter: bool,
+    /// Width of the chroma smear undone (pixels; 0 = off).
+    pub chroma_bleed: f32,
+    pub dropouts: bool,
+    pub dot_crawl: bool,
+    pub flicker: bool,
+    /// Noise reduction strength (0 = off, 1 = standard).
+    pub denoise: f32,
 }
 
 impl Default for VhsDraft {
     fn default() -> Self {
-        VhsDraft { enabled: false, head_switch_lines: 0, fill: "black".into(), chroma_delay: 0.0, black: 16.0, white: 235.0 }
+        VhsDraft {
+            enabled: false,
+            head_switch_lines: 0,
+            fill: "black".into(),
+            chroma_delay: 0.0,
+            black: 16.0,
+            white: 235.0,
+            line_jitter: false,
+            chroma_bleed: 0.0,
+            dropouts: false,
+            dot_crawl: false,
+            flicker: false,
+            denoise: 0.0,
+        }
     }
 }
 
@@ -771,6 +792,12 @@ impl VhsDraft {
                 chroma_delay: r.chroma_delay,
                 black: r.black,
                 white: r.white,
+                line_jitter: r.line_jitter,
+                chroma_bleed: r.chroma_bleed,
+                dropouts: r.dropouts,
+                dot_crawl: r.dot_crawl,
+                flicker: r.flicker,
+                denoise: r.denoise,
             },
         }
     }

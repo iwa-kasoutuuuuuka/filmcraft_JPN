@@ -1,4 +1,9 @@
-//! VHS-specific repairs on Y'CbCr frames: head-switching noise, chroma delay and video levels.
+//! VHS-specific repairs on Y'CbCr frames.
+//!
+//! [`Repair`] works on one frame at a time: video levels, line jitter ([`crate::tbc`]), chroma
+//! delay, chroma bleed ([`crate::bleed`]) and head-switching noise. [`Temporal`] works on a frame
+//! with its neighbours: dropouts ([`crate::dropout`]), dot crawl and flicker
+//! ([`crate::temporal`]) and noise ([`crate::denoise`]).
 //!
 //! - **Head-switching noise**: where the playback heads swap, just before vertical sync, the
 //!   bottom lines of every field are torn sideways and noisy. [`Repair::apply`] hides them, with
@@ -21,7 +26,7 @@
 //!   they leave the legal range clearly (so tape noise does not move the levels).
 
 use crate::degrade::shift;
-use crate::{Plane, YuvPlanes};
+use crate::{Plane, YuvPlanes, bleed, denoise, dropout, tbc, temporal};
 
 /// BT.601 black and white luma code values (0..1).
 pub const BLACK: f32 = 16.0 / 255.0;
@@ -59,11 +64,15 @@ pub struct Repair {
     /// The capture's black and white luma (code values, 0..1), mapped to [`BLACK`] and [`WHITE`].
     pub black: f32,
     pub white: f32,
+    /// Straighten line jitter (time-base error).
+    pub line_jitter: bool,
+    /// Chroma smear to undo: the width (Gaussian σ) of the sideways blur in luma pixels; 0 = off.
+    pub chroma_bleed: f32,
 }
 
 impl Default for Repair {
     fn default() -> Self {
-        Repair { head_switch_lines: 0, fill: Fill::Black, chroma_delay: 0.0, black: BLACK, white: WHITE }
+        Repair { head_switch_lines: 0, fill: Fill::Black, chroma_delay: 0.0, black: BLACK, white: WHITE, line_jitter: false, chroma_bleed: 0.0 }
     }
 }
 
@@ -80,15 +89,22 @@ impl Repair {
             && (0.5..=1.5).contains(&self.white)
             && self.white - self.black >= 0.1;
         let (black, white) = if levels_ok { (self.black, self.white) } else { (BLACK, WHITE) };
-        Repair { head_switch_lines: lines, fill: self.fill, chroma_delay: delay, black, white }
+        let bleed = if self.chroma_bleed.is_finite() { self.chroma_bleed.clamp(0.0, bleed::MAX_WIDTH) } else { 0.0 };
+        Repair { head_switch_lines: lines, fill: self.fill, chroma_delay: delay, black, white, line_jitter: self.line_jitter, chroma_bleed: bleed }
     }
 
     /// Whether the repair leaves pictures unchanged.
     pub fn is_identity(&self) -> bool {
-        self.head_switch_lines == 0 && self.chroma_delay == 0.0 && self.black == BLACK && self.white == WHITE
+        self.head_switch_lines == 0
+            && self.chroma_delay == 0.0
+            && self.black == BLACK
+            && self.white == WHITE
+            && !self.line_jitter
+            && (self.chroma_bleed.is_nan() || self.chroma_bleed <= 0.0)
     }
 
-    /// `f` repaired: levels, then chroma delay, then the head-switching lines.
+    /// `f` repaired: levels, line jitter, chroma delay, chroma bleed, then the head-switching
+    /// lines.
     pub fn apply(&self, f: &YuvPlanes) -> YuvPlanes {
         let r = self.sanitized(f.y.h);
         let mut out = f.clone();
@@ -98,10 +114,17 @@ impl Repair {
                 *v = BLACK + (*v - r.black) * gain;
             }
         }
+        if r.line_jitter {
+            let offsets = tbc::estimate(&out.y, r.head_switch_lines);
+            out = tbc::correct(&out, &offsets);
+        }
         if r.chroma_delay != 0.0 && f.y.w > 0 {
             let dx = r.chroma_delay * f.u.w as f32 / f.y.w as f32;
             out.u = shift(&out.u, -dx, 0.0);
             out.v = shift(&out.v, -dx, 0.0);
+        }
+        if r.chroma_bleed > 0.0 {
+            out = bleed::sharpen(&out, r.chroma_bleed);
         }
         if r.head_switch_lines > 0 && f.y.h > 0 {
             let h = f.y.h;
@@ -140,6 +163,135 @@ fn hide_bottom(p: &mut Plane, lines: usize, fill: Fill, black: f32) {
     }
 }
 
+/// The repairs that compare a frame with its neighbours.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Temporal {
+    /// Fill dropout streaks.
+    pub dropouts: bool,
+    /// Cancel dot crawl and rainbows in still parts.
+    pub dot_crawl: bool,
+    /// Even out frame-to-frame brightness pumping.
+    pub flicker: bool,
+    /// Motion-compensated noise reduction strength: 0 = off, 1 = standard, up to [`MAX_DENOISE`].
+    pub denoise: f32,
+}
+
+/// The strongest noise reduction.
+pub const MAX_DENOISE: f32 = 4.0;
+
+impl Temporal {
+    /// Hostile values made safe (a strength that is not a number is off).
+    pub fn sanitized(self) -> Temporal {
+        let denoise = if self.denoise.is_finite() { self.denoise.clamp(0.0, MAX_DENOISE) } else { 0.0 };
+        Temporal { denoise, ..self }
+    }
+
+    pub fn is_identity(&self) -> bool {
+        !self.dropouts && !self.dot_crawl && !self.flicker && (self.denoise.is_nan() || self.denoise <= 0.0)
+    }
+
+    /// How many frames each way the repairs read (0 = none).
+    pub fn radius(&self) -> usize {
+        let t = self.sanitized();
+        if t.denoise > 0.0 || t.flicker {
+            2
+        } else if t.dropouts || t.dot_crawl {
+            1
+        } else {
+            0
+        }
+    }
+
+    /// `window[centre]` repaired with the frames around it (`None` past the ends of the clip;
+    /// frames of another size are ignored): dropouts, dot crawl, noise, then flicker.
+    /// `interlaced`: the frames hold two fields (noise reduction then works field by field).
+    pub fn apply(&self, window: &[Option<&YuvPlanes>], centre: usize, interlaced: bool) -> YuvPlanes {
+        let t = self.sanitized();
+        let Some(Some(cur)) = window.get(centre).copied() else { return YuvPlanes::filled(0, 0, [0.0; 3]) };
+        let same = |f: &&YuvPlanes| f.y.same_size(&cur.y) && f.u.same_size(&cur.u) && f.v.same_size(&cur.v);
+        let frames: Vec<Option<&YuvPlanes>> = window.iter().map(|f| f.filter(same)).collect();
+        if t.is_identity() {
+            return cur.clone();
+        }
+        let sigma = spatial_sigma(&cur.y);
+        // flicker: the neighbours brought to this frame's brightness before they are compared
+        let means: Vec<Option<f32>> = frames.iter().map(|f| f.and_then(temporal::mean_luma)).collect();
+        let adjusted: Vec<Option<YuvPlanes>> = frames
+            .iter()
+            .zip(&means)
+            .enumerate()
+            .map(|(i, (f, m))| {
+                let f = (*f)?;
+                if !t.flicker || i == centre {
+                    return None;
+                }
+                let (Some(mc), Some(mk)) = (means.get(centre).copied().flatten(), *m) else { return None };
+                let g = (mc - BLACK) / (mk - BLACK);
+                if !g.is_finite() || (mk - mc).abs() >= 0.1 {
+                    return None;
+                }
+                let mut a = f.clone();
+                temporal::apply_gain(&mut a, g.clamp(0.8, 1.25));
+                Some(a)
+            })
+            .collect();
+        let frame = |i: usize| -> Option<&YuvPlanes> { adjusted.get(i).and_then(|a| a.as_ref()).or_else(|| frames.get(i).copied().flatten()) };
+        let prev = centre.checked_sub(1).and_then(frame);
+        let next = frame(centre + 1);
+        let mut out = cur.clone();
+        if t.dropouts {
+            out = dropout::repair(prev, &out, next, sigma).0;
+        }
+        if t.dot_crawl
+            && let (Some(p), Some(n)) = (prev, next)
+        {
+            out = temporal::dot_crawl(p, &out, n, sigma);
+        }
+        if t.denoise > 0.0 {
+            let mut list: Vec<&YuvPlanes> = Vec::with_capacity(frames.len());
+            let mut c = 0;
+            for i in 0..frames.len() {
+                if i == centre {
+                    c = list.len();
+                    list.push(&out);
+                } else if let Some(f) = frame(i) {
+                    list.push(f);
+                }
+            }
+            out = denoise::temporal(&list, c, interlaced, t.denoise).0;
+        }
+        if t.flicker {
+            temporal::apply_gain(&mut out, temporal::flicker_gain(&means, centre));
+        }
+        out
+    }
+}
+
+/// A quick luma noise estimate from one picture: the median deviation of each sample from the
+/// mean of its left and right neighbours, scaled for normal noise (picture detail raises it a
+/// little).
+pub fn spatial_sigma(p: &Plane) -> f32 {
+    let mut d: Vec<f32> = Vec::with_capacity(p.data.len());
+    for y in 0..p.h {
+        let row = p.row(y);
+        for w in row.windows(3) {
+            if let [a, b, c] = w {
+                let v = (b - 0.5 * (a + c)).abs();
+                if v.is_finite() {
+                    d.push(v);
+                }
+            }
+        }
+    }
+    if d.is_empty() {
+        return 0.0;
+    }
+    let mid = d.len() / 2;
+    let (_, m, _) = d.select_nth_unstable_by(mid, f32::total_cmp);
+    // |b − (a+c)/2| of normal noise has σ·√1.5; its median is 0.6745 of that
+    *m / (0.6745 * 1.2247)
+}
+
 /// What [`analyze`] measured.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Analysis {
@@ -155,16 +307,59 @@ pub struct Analysis {
     /// Robust darkest and brightest luma (code values) after a light blur.
     pub luma_low: f32,
     pub luma_high: f32,
+    /// Line jitter: root-mean-square line offset in pixels (median over the frames).
+    pub jitter: f32,
+    /// Chroma edge sharpness at sharp luma edges ([`bleed::softness`]; 1 = a step); None without
+    /// such edges.
+    pub chroma_softness: Option<f32>,
+    /// The chroma smear that softness means: Gaussian σ in luma pixels (0 = sharp or unknown).
+    pub chroma_bleed: f32,
+    /// Dropout streaks per frame.
+    pub dropouts: f32,
+    /// Dot-crawl amplitude (code values); None without still colour edges to tell.
+    pub dot_crawl: Option<f32>,
+    /// Frame-to-frame brightness change not explained by the neighbours (share of the level).
+    pub flicker: f32,
+    /// Luma and chroma noise (standard deviation, code values) from consecutive frames.
+    pub noise: f32,
+    pub noise_chroma: f32,
 }
 
+/// Thresholds of [`Analysis::temporal_suggestion`] and the line jitter / bleed suggestions.
+const JITTER_MIN: f32 = 0.2;
+const BLEED_MIN: f32 = 1.2;
+const DROPOUTS_MIN: f32 = 0.5;
+const CRAWL_MIN: f32 = 0.003;
+const FLICKER_MIN: f32 = 0.01;
+const NOISE_MIN: f32 = 0.008;
+
 impl Analysis {
-    /// The repair these measurements call for (levels only when they leave the legal range by
-    /// more than tape noise does; a delay of under half a pixel is left).
+    /// The one-frame repair these measurements call for (levels only when they leave the legal
+    /// range by more than tape noise does; a delay of under half a pixel is left).
     pub fn suggestion(&self) -> Repair {
         let delay = self.chroma_delay.filter(|d| d.is_finite() && d.abs() >= MIN_CHROMA_DELAY).unwrap_or(0.0);
         let black = if self.luma_low.is_finite() && self.luma_low < BLACK - LEVEL_MARGIN { self.luma_low } else { BLACK };
         let white = if self.luma_high.is_finite() && self.luma_high > WHITE + LEVEL_MARGIN { self.luma_high } else { WHITE };
-        Repair { head_switch_lines: self.head_switch_lines, fill: Fill::Black, chroma_delay: delay, black, white }.sanitized(usize::MAX)
+        Repair {
+            head_switch_lines: self.head_switch_lines,
+            fill: Fill::Black,
+            chroma_delay: delay,
+            black,
+            white,
+            line_jitter: self.jitter > JITTER_MIN,
+            chroma_bleed: if self.chroma_bleed >= BLEED_MIN { (self.chroma_bleed * 10.0).round() / 10.0 } else { 0.0 },
+        }
+        .sanitized(usize::MAX)
+    }
+
+    /// The repairs across frames these measurements call for.
+    pub fn temporal_suggestion(&self) -> Temporal {
+        Temporal {
+            dropouts: self.dropouts >= DROPOUTS_MIN,
+            dot_crawl: self.dot_crawl.is_some_and(|a| a > CRAWL_MIN),
+            flicker: self.flicker > FLICKER_MIN,
+            denoise: if self.noise > NOISE_MIN { 1.0 } else { 0.0 },
+        }
     }
 }
 
@@ -173,20 +368,110 @@ const MIN_CHROMA_CORRELATION: f64 = 0.15;
 /// The correlation search reaches this many chroma pixels each way.
 const CHROMA_REACH: usize = 12;
 
-/// Measure head-switching noise, chroma delay and levels from frames of one capture (any order;
-/// frames of another size than the first are skipped).
+/// Measure a capture from consecutive interlaced frames (one run): see [`analyze_runs`].
 pub fn analyze(frames: &[YuvPlanes]) -> Analysis {
-    let Some(first) = frames.first() else {
-        return Analysis { frames: 0, head_switch_lines: 0, chroma_delay: None, chroma_confidence: 0.0, luma_low: BLACK, luma_high: WHITE };
+    analyze_runs(&[frames], true)
+}
+
+/// Measure everything [`Analysis`] holds from runs of consecutive frames of one capture (frames of
+/// another size than the first are skipped). `interlaced`: the frames hold two fields.
+pub fn analyze_runs(runs: &[&[YuvPlanes]], interlaced: bool) -> Analysis {
+    let Some(first) = runs.iter().flat_map(|r| r.iter()).next() else {
+        return Analysis {
+            frames: 0,
+            head_switch_lines: 0,
+            chroma_delay: None,
+            chroma_confidence: 0.0,
+            luma_low: BLACK,
+            luma_high: WHITE,
+            jitter: 0.0,
+            chroma_softness: None,
+            chroma_bleed: 0.0,
+            dropouts: 0.0,
+            dot_crawl: None,
+            flicker: 0.0,
+            noise: 0.0,
+            noise_chroma: 0.0,
+        };
     };
-    let frames: Vec<&YuvPlanes> = frames.iter().filter(|f| f.y.same_size(&first.y) && f.u.same_size(&first.u) && f.v.same_size(&first.v)).collect();
+    let ok = |f: &&YuvPlanes| f.y.same_size(&first.y) && f.u.same_size(&first.u) && f.v.same_size(&first.v);
+    let runs: Vec<Vec<&YuvPlanes>> = runs.iter().map(|r| r.iter().filter(ok).collect()).collect();
+    let frames: Vec<&YuvPlanes> = runs.iter().flatten().copied().collect();
     let mut counts: Vec<usize> = frames.iter().map(|f| head_switch_lines(&f.y)).collect();
     counts.sort_unstable();
     // the upper quartile: the noise is on (nearly) every frame, a lucky frame should not hide it
     let lines = counts.get(counts.len() * 3 / 4).copied().unwrap_or(0);
     let (delay, confidence) = chroma_delay(&frames, lines);
     let (low, high) = luma_range(&frames, lines);
-    Analysis { frames: frames.len(), head_switch_lines: lines, chroma_delay: delay, chroma_confidence: confidence, luma_low: low, luma_high: high }
+    // the rest is measured on frames with the one-frame repairs found so far
+    let base = Repair { head_switch_lines: lines, chroma_delay: delay.filter(|d| d.abs() >= MIN_CHROMA_DELAY).unwrap_or(0.0), ..Repair::default() };
+    let fixed: Vec<Vec<YuvPlanes>> = runs.iter().map(|r| r.iter().map(|f| base.apply(f)).collect()).collect();
+    let all: Vec<&YuvPlanes> = fixed.iter().flatten().collect();
+    let mut jit: Vec<f32> = all.iter().map(|f| tbc::rms(&tbc::estimate(&f.y, lines))).collect();
+    jit.sort_by(f32::total_cmp);
+    let jitter = jit.get(jit.len() / 2).copied().unwrap_or(0.0);
+    // noise: consecutive frames of each run
+    let mut ny: Vec<f32> = Vec::new();
+    let mut nc: Vec<f32> = Vec::new();
+    for r in &fixed {
+        for pair in r.windows(2) {
+            if let [a, b] = pair {
+                let (y, c) = denoise::estimate_noise(a, b, interlaced);
+                ny.push(y);
+                nc.push(c);
+            }
+        }
+    }
+    let median = |v: &mut Vec<f32>| -> f32 {
+        v.retain(|x| x.is_finite());
+        v.sort_by(f32::total_cmp);
+        v.get(v.len() / 2).copied().unwrap_or(0.0)
+    };
+    let noise = median(&mut ny);
+    let noise_chroma = median(&mut nc);
+    let softness = bleed::softness(&all, 4.0 * noise_chroma);
+    let chroma_bleed = softness.map(bleed::width).unwrap_or(0.0) * first.y.w as f32 / first.u.w.max(1) as f32;
+    // dropouts, dot crawl and flicker: frames with both neighbours
+    let (mut streaks, mut tested) = (0usize, 0usize);
+    let (mut ca, mut cb, mut cn) = (0.0f64, 0.0f64, 0usize);
+    let mut flick: Vec<f32> = Vec::new();
+    for r in &fixed {
+        let means: Vec<Option<f32>> = r.iter().map(temporal::mean_luma).collect();
+        for (i, tri) in r.windows(3).enumerate() {
+            if let [p, c, n] = tri {
+                streaks += dropout::repair(Some(p), c, Some(n), noise).1;
+                tested += 1;
+                let (a, b, k) = temporal::crawl_stats(p, c, n, noise);
+                ca += a;
+                cb += b;
+                cn += k;
+                if let (Some(Some(mp)), Some(Some(mc)), Some(Some(mn))) = (means.get(i), means.get(i + 1), means.get(i + 2)) {
+                    let level = 0.5 * (mp + mn) - BLACK;
+                    if level > 0.02 && (mp - mn).abs() < 0.05 {
+                        flick.push(((mc - 0.5 * (mp + mn)) / level).abs());
+                    }
+                }
+            }
+        }
+    }
+    let dropouts = if tested > 0 { streaks as f32 / tested as f32 } else { 0.0 };
+    let flicker = median(&mut flick);
+    Analysis {
+        frames: frames.len(),
+        head_switch_lines: lines,
+        chroma_delay: delay,
+        chroma_confidence: confidence,
+        luma_low: low,
+        luma_high: high,
+        jitter,
+        chroma_softness: softness,
+        chroma_bleed: if chroma_bleed.is_finite() { chroma_bleed } else { 0.0 },
+        dropouts,
+        dot_crawl: temporal::crawl_amplitude(ca, cb, cn),
+        flicker,
+        noise,
+        noise_chroma,
+    }
 }
 
 /// Roughness of line `r`: the mean absolute difference between each sample and the mean of its

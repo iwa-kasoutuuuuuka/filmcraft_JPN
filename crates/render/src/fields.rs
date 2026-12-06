@@ -2,9 +2,11 @@
 //! Deinterlace, Flicker Removal), applied to the decoded Y'CbCr frame before colour management, for
 //! both the CPU compositor and the GPU plan.
 //!
-//! **VHS Repair** ([`filmcraft_restore::vhs`]) hides head-switching noise, moves delayed chroma
-//! back and maps a wrong capture range to 16–235. It runs first, on the frame and on the
-//! neighbours deinterlacing reads, so the deinterlacer sees repaired pictures.
+//! **VHS Repair** ([`filmcraft_restore::vhs`]) runs first, in two stages: the one-frame repairs
+//! (levels, line jitter, chroma delay and bleed, head-switching noise) on every frame, then the
+//! repairs that read neighbouring frames (dropouts, dot crawl, noise, flicker) on a window of
+//! those. Both stages are cached per source frame, so the deinterlacer's neighbours and the two
+//! fields of a 59.94p sequence reuse the work. The deinterlacer sees repaired pictures.
 //!
 //! **Always Deinterlace** shows one field per half frame period, rebuilt to a full picture by
 //! [`filmcraft_restore::deinterlace::bob`]: on a sequence at the field rate (59.94p for NTSC,
@@ -17,24 +19,30 @@
 //! Frames that are not planar Y'CbCr, or arrive smaller than the footage (proxies, decimated
 //! decodes whose lines no longer hold fields), are used unchanged.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use filmcraft_frame::VideoFrame;
 use filmcraft_media::{FrameRequest, MediaSource, SharedSource};
 use filmcraft_project::{FieldOptions, FieldProcessing, HeadSwitchFill, ItemId, ItemKind, Project, SourceFieldOrder, TrackItem, VhsRepair};
 use filmcraft_restore::field_order::{self, Detection};
-use filmcraft_restore::{FieldOrder, deinterlace, vhs};
+use filmcraft_restore::{FieldOrder, YuvPlanes, deinterlace, vhs};
 use filmcraft_time::Tick;
 
 /// The decoded frame at media `time` of a track item's source with its footage's VHS Repair and
 /// the clip's Field Options applied.
 pub(crate) fn fetch(project: &Project, item: &TrackItem, src: &SharedSource, time: Tick, scale: f32) -> Option<Arc<VideoFrame>> {
     let raw = src.video_frame(FrameRequest { time, scale }).ok()?;
-    let repair = vhs_repair(project, item.item);
-    let frame = repaired(src, &raw, repair.as_ref());
+    let vhs = vhs_repair(project, item.item).and_then(|r| Vhs::new(project, item.item, src, &r, &raw, scale));
+    let rate = src.info().frame_rate();
+    let index = if rate.frame_duration().0 > 0 { rate.frame_at(time) } else { 0 };
+    let frame = match &vhs {
+        Some(v) => v.frame(&raw, index),
+        None => raw.clone(),
+    };
     let Some(fo) = item.field_options else { return Some(frame) };
-    Some(process(project, item.item, src, &raw, &frame, repair.as_ref(), time, scale, fo).unwrap_or(frame))
+    Some(process(project, item.item, src, &raw, &frame, vhs.as_ref(), time, scale, fo).unwrap_or(frame))
 }
 
 /// A media item's Interpret Footage ▸ VHS Repair, when it changes anything.
@@ -45,27 +53,158 @@ fn vhs_repair(project: &Project, item: ItemId) -> Option<VhsRepair> {
     }
 }
 
-/// `frame` with `repair` applied (scaled to the frame's size, so proxies and reduced-resolution
-/// decodes hide the same part of the picture); the frame itself when there is nothing to do or it
-/// is not planar Y'CbCr.
-fn repaired(src: &SharedSource, frame: &Arc<VideoFrame>, repair: Option<&VhsRepair>) -> Arc<VideoFrame> {
-    let Some(r) = repair else { return frame.clone() };
-    let Some(v) = src.info().video.as_ref() else { return frame.clone() };
-    let (fw, fh) = (frame.width.max(1) as f32, frame.height.max(1) as f32);
-    let (sw, sh) = (v.width.max(1) as f32, v.height.max(1) as f32);
-    let lines = if r.head_switch_lines == 0 { 0 } else { (r.head_switch_lines as f32 * fh / sh).ceil().max(1.0) as usize };
-    let rr = vhs::Repair {
-        head_switch_lines: lines,
-        fill: match r.head_switch_fill {
-            HeadSwitchFill::Black => vhs::Fill::Black,
-            HeadSwitchFill::Extend => vhs::Fill::Extend,
-        },
-        chroma_delay: r.chroma_delay * fw / sw,
-        black: r.black / 255.0,
-        white: r.white / 255.0,
-    };
-    let Some(p) = filmcraft_restore::frame::to_planes(frame) else { return frame.clone() };
-    filmcraft_restore::frame::with_planes(frame, &rr.apply(&p)).map(Arc::new).unwrap_or_else(|| frame.clone())
+/// VHS Repair of one source at one decode size.
+struct Vhs<'a> {
+    src: &'a SharedSource,
+    item: ItemId,
+    spatial: vhs::Repair,
+    temporal: vhs::Temporal,
+    interlaced: bool,
+    scale: f32,
+    /// Frames in the source (window frames past the end do not exist).
+    total: i64,
+    /// Hash of the settings, part of the cache key.
+    hash: u64,
+}
+
+impl<'a> Vhs<'a> {
+    /// The repair scaled to `frame`'s size (proxies and reduced-resolution decodes hide the same
+    /// part of the picture); None for frames that are not planar Y'CbCr.
+    fn new(project: &Project, item: ItemId, src: &'a SharedSource, r: &VhsRepair, frame: &VideoFrame, scale: f32) -> Option<Vhs<'a>> {
+        let info = src.info();
+        let v = info.video.as_ref()?;
+        let (fw, fh) = (frame.width.max(1) as f32, frame.height.max(1) as f32);
+        let (sw, sh) = (v.width.max(1) as f32, v.height.max(1) as f32);
+        let lines = if r.head_switch_lines == 0 { 0 } else { (r.head_switch_lines as f32 * fh / sh).ceil().max(1.0) as usize };
+        let spatial = vhs::Repair {
+            head_switch_lines: lines,
+            fill: match r.head_switch_fill {
+                HeadSwitchFill::Black => vhs::Fill::Black,
+                HeadSwitchFill::Extend => vhs::Fill::Extend,
+            },
+            chroma_delay: r.chroma_delay * fw / sw,
+            black: r.black / 255.0,
+            white: r.white / 255.0,
+            line_jitter: r.line_jitter,
+            chroma_bleed: r.chroma_bleed * fw / sw,
+        };
+        let temporal = vhs::Temporal { dropouts: r.dropouts, dot_crawl: r.dot_crawl, flicker: r.flicker, denoise: r.denoise }.sanitized();
+        // fields only survive at the full height
+        let interlaced = frame.height == v.height && effective_order(project, item, src).is_some();
+        let rate = info.frame_rate();
+        let total = if rate.frame_duration().0 > 0 { rate.frame_at(info.duration).max(0) } else { 0 };
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        format!("{spatial:?}{temporal:?}{interlaced}").hash(&mut h);
+        (frame.width, frame.height).hash(&mut h);
+        Some(Vhs { src, item, spatial, temporal, interlaced, scale, total, hash: h.finish() })
+    }
+
+    /// `raw` (the source's frame number `index`) repaired; `raw` itself when it is not planar
+    /// Y'CbCr.
+    fn frame(&self, raw: &Arc<VideoFrame>, index: i64) -> Arc<VideoFrame> {
+        let Some(p) = self.stage2(index, Some(raw)) else { return raw.clone() };
+        filmcraft_restore::frame::with_planes(raw, &p).map(Arc::new).unwrap_or_else(|| raw.clone())
+    }
+
+    fn key(&self, index: i64, stage: u8) -> CacheKey {
+        CacheKey { src: Arc::as_ptr(self.src) as *const () as usize, item: self.item, index, scale: self.scale.to_bits(), hash: self.hash, stage }
+    }
+
+    /// Frame `index` with the one-frame repairs (`raw`: the frame, when already decoded).
+    fn stage1(&self, index: i64, raw: Option<&Arc<VideoFrame>>) -> Option<Arc<YuvPlanes>> {
+        if index < 0 || (self.total > 0 && index >= self.total) {
+            return None;
+        }
+        let key = self.key(index, 1);
+        if let Some(p) = cache_get(&key, self.src) {
+            return Some(p);
+        }
+        let decoded;
+        let f = match raw {
+            Some(f) => f,
+            None => {
+                let rate = self.src.info().frame_rate();
+                decoded = self.src.video_frame(FrameRequest { time: rate.tick_of(index), scale: self.scale }).ok()?;
+                &decoded
+            }
+        };
+        let planes = filmcraft_restore::frame::to_planes(f)?;
+        let out = Arc::new(if self.spatial.is_identity() { planes } else { self.spatial.apply(&planes) });
+        cache_put(key, self.src, out.clone());
+        Some(out)
+    }
+
+    /// Frame `index` with every repair: the window repairs on the one-frame repaired frames around
+    /// it.
+    fn stage2(&self, index: i64, raw: Option<&Arc<VideoFrame>>) -> Option<Arc<YuvPlanes>> {
+        let radius = self.temporal.radius() as i64;
+        if radius == 0 {
+            return self.stage1(index, raw);
+        }
+        let key = self.key(index, 2);
+        if let Some(p) = cache_get(&key, self.src) {
+            return Some(p);
+        }
+        let cur = self.stage1(index, raw)?;
+        let window: Vec<Option<Arc<YuvPlanes>>> =
+            (index - radius..=index + radius).map(|g| if g == index { Some(cur.clone()) } else { self.stage1(g, None) }).collect();
+        let refs: Vec<Option<&YuvPlanes>> = window.iter().map(|w| w.as_deref()).collect();
+        let out = Arc::new(self.temporal.apply(&refs, radius as usize, self.interlaced));
+        cache_put(key, self.src, out.clone());
+        Some(out)
+    }
+}
+
+/// A repaired frame in the cache.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct CacheKey {
+    src: usize,
+    item: ItemId,
+    index: i64,
+    scale: u32,
+    hash: u64,
+    stage: u8,
+}
+
+type RepairCache = Mutex<VecDeque<(CacheKey, Weak<dyn MediaSource>, Arc<YuvPlanes>)>>;
+
+/// The most bytes of repaired frames kept (most recently used first).
+const CACHE_BYTES: usize = 384 << 20;
+
+fn repair_cache() -> &'static RepairCache {
+    static C: OnceLock<RepairCache> = OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+fn cache_get(key: &CacheKey, src: &SharedSource) -> Option<Arc<YuvPlanes>> {
+    let mut c = repair_cache().lock().unwrap_or_else(PoisonError::into_inner);
+    let i = c.iter().position(|(k, w, _)| k == key && w.upgrade().is_some_and(|live| Arc::ptr_eq(&live, src)))?;
+    let e = c.remove(i)?;
+    let p = e.2.clone();
+    c.push_front(e);
+    Some(p)
+}
+
+fn cache_put(key: CacheKey, src: &SharedSource, p: Arc<YuvPlanes>) {
+    let bytes = |p: &YuvPlanes| (p.y.data.len() + p.u.data.len() + p.v.data.len()) * 4;
+    let mut c = repair_cache().lock().unwrap_or_else(PoisonError::into_inner);
+    c.retain(|(k, w, _)| *k != key && w.strong_count() > 0);
+    c.push_front((key, Arc::downgrade(src), p));
+    let mut total = 0usize;
+    let mut keep = 0usize;
+    for (_, _, q) in c.iter() {
+        total = total.saturating_add(bytes(q));
+        if total > CACHE_BYTES && keep > 0 {
+            break;
+        }
+        keep += 1;
+    }
+    c.truncate(keep);
+}
+
+/// Forget repaired frames (after a relink or replace).
+pub fn clear_repair_cache() {
+    repair_cache().lock().unwrap_or_else(PoisonError::into_inner).clear();
 }
 
 /// `frame` (the source's picture at `time`, `raw` before VHS Repair) after Field Options; None =
@@ -77,7 +216,7 @@ fn process(
     src: &SharedSource,
     raw: &Arc<VideoFrame>,
     frame: &Arc<VideoFrame>,
-    repair: Option<&VhsRepair>,
+    vhs: Option<&Vhs>,
     time: Tick,
     scale: f32,
     fo: FieldOptions,
@@ -113,7 +252,10 @@ fn process(
                 let n = src.video_frame(FrameRequest { time: rate.tick_of(g), scale }).ok()?;
                 // a source clamps requests past its ends to the end frame: that is not a neighbour
                 let same = Arc::ptr_eq(&n, raw) || (n.pts == raw.pts && raw.pts != Tick::ZERO);
-                (!same && n.width == raw.width && n.height == raw.height).then(|| repaired(src, &n, repair))
+                (!same && n.width == raw.width && n.height == raw.height).then(|| match vhs {
+                    Some(v) => v.frame(&n, g),
+                    None => n,
+                })
             };
             let (prev, next) = (neighbour(f.saturating_sub(1)), neighbour(f.saturating_add(1)));
             let planes = |x: &Option<Arc<VideoFrame>>| x.as_ref().and_then(|v| filmcraft_restore::frame::to_planes(v));
@@ -211,11 +353,12 @@ pub fn sample_frames(src: &SharedSource) -> Vec<Vec<filmcraft_restore::YuvPlanes
         .collect()
 }
 
-/// Measure a capture's head-switching noise, chroma delay and levels from its pictures
-/// ([`vhs::analyze`] on [`sample_frames`]).
-pub fn analyze_vhs(src: &SharedSource) -> vhs::Analysis {
-    let frames: Vec<_> = sample_frames(src).into_iter().flatten().collect();
-    vhs::analyze(&frames)
+/// Measure a capture's damage from its pictures ([`vhs::analyze_runs`] on [`sample_frames`]).
+/// `interlaced`: the frames hold two fields.
+pub fn analyze_vhs(src: &SharedSource, interlaced: bool) -> vhs::Analysis {
+    let runs = sample_frames(src);
+    let slices: Vec<&[YuvPlanes]> = runs.iter().map(Vec::as_slice).collect();
+    vhs::analyze_runs(&slices, interlaced)
 }
 
 /// Measure a source's field order from its pictures: a few short stretches spread over the clip
@@ -225,7 +368,8 @@ pub fn detect(src: &SharedSource) -> Detection {
     field_order::combine(&parts)
 }
 
-/// Forget measured field orders (after a relink or replace).
+/// Forget measured field orders and repaired frames (after a relink or replace).
 pub fn clear_field_order_cache() {
     order_cache().lock().unwrap_or_else(PoisonError::into_inner).clear();
+    clear_repair_cache();
 }

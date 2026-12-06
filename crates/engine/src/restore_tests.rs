@@ -209,3 +209,54 @@ fn vhs_capture_is_analyzed_and_repaired() {
     let off = s.render_program(1.0).unwrap();
     assert_ne!(row(&off, H - 1), row(&on, H - 1));
 }
+
+#[test]
+fn tape_noise_and_dropouts_are_repaired_in_render() {
+    let dir = tmp_dir("vhs-temporal");
+    let (clean_path, worn_path) = (dir.join("clean.avi"), dir.join("worn.avi"));
+    let fields = synth::fields(W, H, 32);
+    let clean = degrade::Vhs::CLEAN.capture(&fields, FieldOrder::UpperFirst, 1);
+    let damage = degrade::Vhs { noise_y: 0.03, noise_c: 0.03, dropouts: 3, ..degrade::Vhs::CLEAN };
+    write_avi(&clean_path, &clean);
+    write_avi(&worn_path, &damage.capture(&fields, FieldOrder::UpperFirst, 5));
+    let mut s = Session::default();
+    let r = s.execute("file.import", json!({"paths": [clean_path.to_string_lossy(), worn_path.to_string_lossy()]})).unwrap();
+    let (clean_item, worn_item) = (r["items"][0].as_u64().unwrap(), r["items"][1].as_u64().unwrap());
+    let r = s.execute("clip.analyzeVhs", json!({"items": [worn_item]})).unwrap();
+    let v = vhs_of(&s, ItemId(worn_item)).expect("stored");
+    assert!(v.denoise > 0.0 && v.dropouts && !v.dot_crawl && !v.flicker, "{r}");
+    let a = &r["items"][0];
+    assert!((a["noise"].as_f64().unwrap() - 0.03 * 255.0).abs() < 2.5, "{r}");
+
+    let picture = |s: &mut Session, item: u64, frame: u64| {
+        s.execute("file.newSequence", json!({"name": "s", "fromItem": item})).unwrap();
+        s.execute("playhead.set", json!({"frame": frame})).unwrap();
+        s.render_program(1.0).unwrap()
+    };
+    // (linear-light RGBA, peak 1)
+    let psnr = |a: &filmcraft_render::Image, b: &filmcraft_render::Image| {
+        let m: f64 = a.px.iter().zip(&b.px).map(|(x, y)| (*x as f64 - *y as f64).powi(2)).sum::<f64>() / a.px.len().max(1) as f64;
+        -10.0 * m.max(1e-12).log10()
+    };
+    let (mut on, mut off) = (0.0, 0.0);
+    for frame in [4, 7, 10] {
+        let truth = picture(&mut s, clean_item, frame);
+        let repaired = picture(&mut s, worn_item, frame);
+        s.execute("clip.vhsRepair", json!({"items": [worn_item], "off": true})).unwrap();
+        let worn = picture(&mut s, worn_item, frame);
+        s.execute("edit.undo", json!({})).unwrap();
+        on += psnr(&repaired, &truth);
+        off += psnr(&worn, &truth);
+    }
+    let (on, off) = (on / 3.0, off / 3.0);
+    eprintln!("render: {off:.2} dB → {on:.2} dB");
+    assert!(on > off + 2.5);
+    // the first frame has no frames before it: still repaired, no panic
+    let _ = picture(&mut s, worn_item, 0);
+    // hostile values from a project file or a client are refused or made safe
+    for bad in [json!({"denoise": 9}), json!({"chromaBleed": -1}), json!({"dropouts": "yes"})] {
+        let mut p = bad.clone();
+        p["items"] = json!([worn_item]);
+        assert!(s.execute("clip.vhsRepair", p).is_err(), "{bad}");
+    }
+}

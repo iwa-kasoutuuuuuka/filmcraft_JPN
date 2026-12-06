@@ -182,8 +182,9 @@ pub struct Interpretation {
     /// metadata, or measured from the pictures when the file does not say).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field_order: Option<SourceFieldOrder>,
-    /// VHS Repair: head-switching noise, chroma delay and video levels of an analogue capture,
-    /// fixed on the decoded Y'CbCr frames before anything else (None = off).
+    /// VHS Repair: the damage of an analogue capture (levels, line jitter, chroma delay and bleed,
+    /// head-switching noise, dropouts, dot crawl, flicker, noise), fixed on the decoded Y'CbCr
+    /// frames before anything else (None = off).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vhs: Option<VhsRepair>,
 }
@@ -201,18 +202,51 @@ pub struct VhsRepair {
     /// The capture's luma black and white as 8-bit code values, mapped to 16 and 235 (BT.601).
     pub black: f32,
     pub white: f32,
+    /// Straighten line jitter (time-base error).
+    pub line_jitter: bool,
+    /// Chroma bleed to undo: the width (Gaussian σ) of the sideways colour smear in pixels; 0 = off.
+    pub chroma_bleed: f32,
+    /// Fill dropout streaks from the neighbouring frames.
+    pub dropouts: bool,
+    /// Cancel dot crawl and rainbows in still parts of the picture.
+    pub dot_crawl: bool,
+    /// Even out frame-to-frame brightness flicker.
+    pub flicker: bool,
+    /// Motion-compensated noise reduction: 0 = off, 1 = standard, up to 4.
+    pub denoise: f32,
 }
 
 impl Default for VhsRepair {
     fn default() -> Self {
-        VhsRepair { head_switch_lines: 0, head_switch_fill: HeadSwitchFill::Black, chroma_delay: 0.0, black: 16.0, white: 235.0 }
+        VhsRepair {
+            head_switch_lines: 0,
+            head_switch_fill: HeadSwitchFill::Black,
+            chroma_delay: 0.0,
+            black: 16.0,
+            white: 235.0,
+            line_jitter: false,
+            chroma_bleed: 0.0,
+            dropouts: false,
+            dot_crawl: false,
+            flicker: false,
+            denoise: 0.0,
+        }
     }
 }
 
 impl VhsRepair {
     /// Whether the repair changes nothing.
     pub fn is_identity(&self) -> bool {
-        self.head_switch_lines == 0 && self.chroma_delay == 0.0 && self.black == 16.0 && self.white == 235.0
+        self.head_switch_lines == 0
+            && self.chroma_delay == 0.0
+            && self.black == 16.0
+            && self.white == 235.0
+            && !self.line_jitter
+            && (self.chroma_bleed.is_nan() || self.chroma_bleed <= 0.0)
+            && !self.dropouts
+            && !self.dot_crawl
+            && !self.flicker
+            && (self.denoise.is_nan() || self.denoise <= 0.0)
     }
 }
 

@@ -12,8 +12,10 @@
 //! - [`frame`]: the bridge between [`filmcraft_frame::VideoFrame`] and planes.
 //! - [`degrade`]: a deterministic model of VHS damage (interlacing, chroma shift and bleed, noise,
 //!   dropouts, line jitter, head-switching noise, dot crawl, soft luma) for tests and benches.
-//! - [`vhs`]: VHS-specific repairs (head-switching noise, chroma delay, video levels) and their
-//!   measurement from the pictures.
+//! - [`vhs`]: VHS-specific repairs and their measurement from the pictures: one frame at a time
+//!   (levels, line jitter, chroma delay and bleed, head-switching noise) and across frames
+//!   (dropouts, dot crawl, flicker, noise). The parts: [`tbc`], [`bleed`], [`dropout`],
+//!   [`temporal`], [`denoise`] (motion-compensated noise reduction on [`motion`]'s block search).
 //! - [`synth`]: moving test scenes with a known progressive ground truth.
 //! - [`metrics`]: PSNR and SSIM, to prove that a restoration step makes pictures closer to the
 //!   ground truth.
@@ -21,13 +23,19 @@
 //! Clean-room: the algorithms follow textbook descriptions (edge-based line averaging,
 //! motion-adaptive field interpolation, comb metrics); no code of GPL/LGPL filters was read.
 
+pub mod bleed;
 pub mod degrade;
 pub mod deinterlace;
+pub mod denoise;
+pub mod dropout;
 pub mod field_order;
 pub mod frame;
 pub mod metrics;
+pub mod motion;
 mod plane;
 pub mod synth;
+pub mod tbc;
+pub mod temporal;
 pub mod vhs;
 
 pub use plane::{Plane, YuvPlanes};
@@ -92,5 +100,7 @@ impl FieldOrder {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod vhs2_tests;
 #[cfg(test)]
 mod vhs_tests;
