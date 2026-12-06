@@ -365,3 +365,81 @@ fn silence_vertical_and_censor_dialogs() {
     let r = d.exec("sequence.removeSilence", json!({"action": "detect"}));
     assert!(r["found"].is_u64() && !d.dialog_open(), "{r}");
 }
+
+/// Sequence ▸ Auto Edit…: the dialog takes the Project panel selection (or files), a style and
+/// options, and makes a new sequence in one undo step; Make Cover Image… has its own dialog.
+#[test]
+fn auto_edit_dialog() {
+    let mut d = Driver::new();
+    let menus = d.ok("ui.menu.list", json!({}));
+    let find = |id: &str| menus.as_array().unwrap().iter().find(|m| m["id"] == id).cloned().unwrap_or_else(|| panic!("{id} not in menus"));
+    assert_eq!(find("sequence.autoEdit")["label"], "Auto Edit…");
+    assert_eq!(find("sequence.autoEdit")["path"], json!(["Sequence"]));
+    assert_eq!(find("sequence.makeCover")["label"], "Make Cover Image…");
+
+    let media: Vec<u64> = {
+        let p = &d.app().session.project;
+        let mut v: Vec<u64> = p.items.values().filter(|i| i.as_media().is_some_and(|m| m.info.video.is_some())).map(|i| i.id.0).collect();
+        v.sort_unstable();
+        v.truncate(2);
+        v
+    };
+    assert_eq!(media.len(), 2);
+    assert_eq!(d.menu("sequence.autoEdit")["dialog"], "autoEdit");
+    for id in [
+        "autoEdit.mediaText",
+        "autoEdit.addFiles",
+        "autoEdit.order.captured",
+        "autoEdit.style.game",
+        "autoEdit.style.travel",
+        "autoEdit.removeSilence",
+        "autoEdit.captions",
+        "autoEdit.music",
+        "autoEdit.music.browse",
+        "autoEdit.vertical.9:16",
+        "autoEdit.cover",
+        "autoEdit.ok",
+        "autoEdit.cancel",
+    ] {
+        assert!(d.has(id), "{id}");
+    }
+    d.click("autoEdit.cancel");
+    assert!(!d.dialog_open());
+
+    let undo0 = d.app().session.history.undo.len();
+    d.menu("sequence.autoEdit");
+    d.ok("ui.set", json!({"menuDialog": {"items": media, "transcribe": false, "removeSilence": false}}));
+    d.click("autoEdit.style.game");
+    d.click("autoEdit.order.name");
+    d.click("autoEdit.ok");
+    assert!(!d.dialog_open(), "{:?}", d.app().ui.extras.dialog);
+    let active = d.app().session.state.active_sequence.unwrap();
+    assert_eq!(d.app().session.project.item(active).unwrap().name, "Auto Edit (Gaming)");
+    assert_eq!(d.app().session.active_sequence().unwrap().video_tracks[0].items.len(), 2);
+    assert_eq!(d.app().session.history.undo.len(), undo0 + 1);
+    assert_eq!(d.app().session.history.undo.last().unwrap().0, "Auto Edit");
+
+    assert_eq!(d.menu("sequence.makeCover")["dialog"], "makeCover");
+    for id in ["makeCover.title", "makeCover.candidates", "makeCover.ok", "makeCover.cancel"] {
+        assert!(d.has(id), "{id}");
+    }
+    d.click("makeCover.cancel");
+    assert!(!d.dialog_open());
+}
+
+#[test]
+fn auto_edit_dialog_params() {
+    let q = filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({
+        "mediaText": "  a.mov
+
+\"C:/x y/b.mp4\"
+", "items": [], "style": "travel", "order": "captured", "removeSilence": true,
+        "language": "auto", "music": "  ", "narration": "こんにちは", "vertical": "off", "cover": true, "coverTitle": ""
+    }));
+    assert_eq!(q["media"], json!(["a.mov", "C:/x y/b.mp4"]));
+    assert!(q.get("items").is_none() && q.get("music").is_none() && q.get("language").is_none() && q.get("coverTitle").is_none(), "{q}");
+    assert_eq!(q["vertical"], false);
+    assert_eq!(q["narration"], "こんにちは");
+    let q = filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({"vertical": "4:5", "language": "ja"}));
+    assert_eq!((q["vertical"].as_str(), q["language"].as_str()), (Some("4:5"), Some("ja")));
+}

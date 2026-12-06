@@ -158,6 +158,8 @@ fn screens() -> Vec<(&'static str, String)> {
         "trim.monitor",
         "sequence.removeSilence",
         "sequence.makeVertical",
+        "sequence.autoEdit",
+        "sequence.makeCover",
         "clip.censor",
         "tts.synthesize",
     ] {

@@ -22,6 +22,7 @@
 
 pub mod audio;
 pub mod avi;
+pub mod capture;
 pub mod gop;
 pub mod hw;
 pub mod mkv;

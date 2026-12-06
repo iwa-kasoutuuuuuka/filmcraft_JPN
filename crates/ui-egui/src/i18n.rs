@@ -345,6 +345,10 @@ fn tr_ja(s: &str) -> &str {
         "Make Vertical Version…" => "縦型バージョンを作成…",
         "Make Vertical Version" => "縦型バージョンを作成",
         "Make Short Video…" => "ショート動画を作成…",
+        "Auto Edit…" => "自動編集…",
+        "Make Cover Image…" => "カバー画像を作成…",
+        "Auto Edit Styles" => "自動編集のスタイル",
+        "Capture Times" => "撮影日時",
         "Make Short Video" => "ショート動画を作成",
         "Copy YouTube Chapters" => "YouTube 用チャプターをコピー",
         "Add Beat Markers" => "ビートにマーカーを追加",
@@ -1832,6 +1836,41 @@ fn tr_ui_ja(s: &str) -> &str {
         "Add captions from the transcript" => "文字起こしから字幕を付ける",
         "A vertical version with the silences removed and captions; the original is not changed." => {
             "無音を詰めて字幕を付けた縦型バージョンを作ります。元のシーケンスは変更しません。"
+        }
+        "Auto Edit" => "自動編集",
+        "Make Cover Image" => "カバー画像を作成",
+        "Footage" => "素材",
+        "Video files, one per line:" => "動画ファイル（1 行に 1 つ）:",
+        "Add Files…" => "ファイルを追加…",
+        "Browse…" => "参照…",
+        "Order:" => "並び順:",
+        "Shooting time" => "撮影日時",
+        "File name" => "ファイル名",
+        "As listed" => "リストの順",
+        "Talk / Vlog" => "トーク / Vlog",
+        "Gaming" => "ゲーム実況",
+        "Variety" => "バラエティ",
+        "Cooking" => "料理",
+        "Travel" => "旅行",
+        "Unboxing / Review" => "開封 / レビュー",
+        "Cut pauses (jump cuts)" => "間をカットする（ジャンプカット）",
+        "Transcribe the speech" => "音声を文字起こしする",
+        "Add captions" => "字幕を付ける",
+        "Transitions between clips" => "クリップの間にトランジション",
+        "Colour look of the style" => "スタイルのカラールック",
+        "Background music (file or folder):" => "BGM（ファイルまたはフォルダー）:",
+        "Lower the music under the voice" => "声の間は BGM を下げる",
+        "Narration text (AI voice):" => "ナレーション原稿（AI 音声）:",
+        "Short video:" => "ショート動画:",
+        "Make a cover image" => "カバー画像を作る",
+        "Cover title:" => "カバーのタイトル:",
+        "Makes a new sequence from your footage. Everything stays editable on the timeline; one undo removes it. Steps that cannot run (no speech model, no music) are skipped." => {
+            "素材から新しいシーケンスを作ります。結果はすべてタイムライン上で編集でき、1 回の取り消しで元に戻せます。実行できない手順（音声認識モデルや BGM がない等）は飛ばします。"
+        }
+        "Title:" => "タイトル:",
+        "Frames to compare:" => "比べるフレーム数:",
+        "The most striking frame of the sequence is exported as a PNG next to the project." => {
+            "シーケンスでいちばん映えるフレームを、プロジェクトの隣に PNG で書き出します。"
         }
         "Create" => "作成",
         "Quieter than:" => "次より小さい音量:",

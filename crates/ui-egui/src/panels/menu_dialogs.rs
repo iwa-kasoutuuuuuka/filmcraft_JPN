@@ -2,7 +2,7 @@
 //! Scratch Disks / Ingest Settings), Get Media File Properties, Edit Offline, Source Settings,
 //! Update Metadata, Automate to Sequence, Scene Edit Detection, Normalize Mix Track, Simplify
 //! Sequence, Transcribe Sequence, Save as Template, Add Flash Cue Marker and the System
-//! Compatibility Report, Auto Switch by Speaker; plus the frontend side of Edit Original / Reveal Log Files (the OS
+//! Compatibility Report, Auto Switch by Speaker, Auto Edit and Make Cover Image; plus the frontend side of Edit Original / Reveal Log Files (the OS
 //! opener), Generate Audio Waveform (the timeline's peak cache), Import from Media Browser (the
 //! Media Browser selection) and View ▸ Dynamic Audio Waveforms.
 //!
@@ -66,6 +66,8 @@ fn meta(command: &str) -> Option<(&'static str, &'static str, &'static str)> {
         "multicam.autoSwitch" => ("Auto Switch by Speaker", "autoSwitch", "Switch"),
         "sequence.makeVertical" => ("Make Vertical Version", "makeVertical", "Create"),
         "sequence.makeShort" => ("Make Short Video", "makeShort", "Create"),
+        "sequence.autoEdit" => ("Auto Edit", "autoEdit", "Edit"),
+        "sequence.makeCover" => ("Make Cover Image", "makeCover", "Export"),
         "clip.censor" => ("Censor Area", "censor", "OK"),
         "sequence.simplify" => ("Simplify Sequence", "simplify", "Simplify"),
         "sequence.transcribe" => ("Transcribe Sequence", "transcribe", "Transcribe"),
@@ -98,6 +100,8 @@ fn dialog_command(id: &str) -> Option<&'static str> {
         "multicam.autoSwitch" => "multicam.autoSwitch",
         "sequence.makeVertical" => "sequence.makeVertical",
         "sequence.makeShort" => "sequence.makeShort",
+        "sequence.autoEdit" => "sequence.autoEdit",
+        "sequence.makeCover" => "sequence.makeCover",
         "clip.censor" => "clip.censor",
         "sequence.simplify" => "sequence.simplify",
         "sequence.transcribe" => "sequence.transcribe",
@@ -357,6 +361,18 @@ fn defaults(app: &mut FilmcraftApp, cmd: &str, id: &str) -> Result<(Value, Value
         "multicam.autoSwitch" => (json!({"minShotSeconds": 2.0, "marginDb": 6.0, "silenceDb": -45.0, "wideCamera": 0, "videoOnly": false}), Value::Null),
         "sequence.makeVertical" => (json!({"aspect": "9:16", "mode": "follow"}), Value::Null),
         "sequence.makeShort" => (json!({"aspect": "9:16", "mode": "follow", "removeSilence": true, "captions": true}), Value::Null),
+        "sequence.autoEdit" => {
+            // the Project panel selection is the footage when there is one
+            let items: Vec<u64> =
+                s.state.project_selection.iter().filter(|i| s.project.item(**i).is_some_and(|x| x.as_media().is_some())).map(|i| i.0).collect();
+            let names: Vec<String> = items.iter().filter_map(|i| s.project.item(filmcraft_project::ItemId(*i)).map(|x| x.name.clone())).collect();
+            (
+                json!({"mediaText": "", "items": items, "style": "talk", "order": "captured", "removeSilence": true, "transcribe": true, "language": "auto",
+                       "captions": true, "transitions": true, "look": true, "music": "", "duck": true, "narration": "", "vertical": "off", "cover": false, "coverTitle": ""}),
+                json!({"names": names}),
+            )
+        }
+        "sequence.makeCover" => (json!({"title": "", "candidates": 12.0}), Value::Null),
         "clip.censor" => (json!({"style": "mosaic", "shape": "ellipse", "strength": 50.0, "track": "none"}), Value::Null),
         "sequence.simplify" => {
             let name = s.state.active_sequence.and_then(|q| s.project.item(q)).map(|i| format!("{} (Simplified)", i.name)).unwrap_or_default();
@@ -789,6 +805,70 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                         RichText::new(crate::i18n::tr_ui("A vertical version with the silences removed and captions; the original is not changed.")).weak(),
                     );
                 }
+                "sequence.autoEdit" => {
+                    ui.label(RichText::new(crate::i18n::tr_ui("Footage")).strong());
+                    let names: Vec<&str> = d.info["names"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+                    if !names.is_empty() {
+                        ui.label(crate::tf!("Selected in the Project panel: {}", "プロジェクトパネルで選択中: {}", names.join(", ")));
+                    }
+                    ui.label(RichText::new(crate::i18n::tr_ui("Video files, one per line:")).weak());
+                    let mut v = p["mediaText"].as_str().unwrap_or_default().to_string();
+                    let r = ui.add(egui::TextEdit::multiline(&mut v).desired_rows(3).desired_width(400.0));
+                    push(&mut elems, "autoEdit.mediaText", &r, "Video files");
+                    if r.changed() {
+                        p["mediaText"] = json!(v);
+                    }
+                    let r = ui.button(crate::i18n::tr_ui("Add Files…"));
+                    push(&mut elems, "autoEdit.addFiles", &r, "Add Files…");
+                    if r.clicked() {
+                        browse = Some("mediaText".into());
+                    }
+                    radios(ui, &mut elems, pre, p, "order", "Order:", &[("captured", "Shooting time"), ("name", "File name"), ("given", "As listed")]);
+                    ui.separator();
+                    radios(
+                        ui,
+                        &mut elems,
+                        pre,
+                        p,
+                        "style",
+                        "Style:",
+                        &[("talk", "Talk / Vlog"), ("game", "Gaming"), ("variety", "Variety"), ("cooking", "Cooking"), ("travel", "Travel"), ("unboxing", "Unboxing / Review")],
+                    );
+                    check(ui, &mut elems, pre, p, "removeSilence", "Cut pauses (jump cuts)");
+                    check(ui, &mut elems, pre, p, "transcribe", "Transcribe the speech");
+                    let langs = pairs(&["auto", "ja", "zh", "en", "ko", "es", "fr", "de"]);
+                    combo(ui, &mut elems, "autoEdit.language", "Language:", &mut p["language"], &langs);
+                    check(ui, &mut elems, pre, p, "captions", "Add captions");
+                    check(ui, &mut elems, pre, p, "transitions", "Transitions between clips");
+                    check(ui, &mut elems, pre, p, "look", "Colour look of the style");
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        text(ui, &mut elems, pre, p, "music", "Background music (file or folder):", 220.0);
+                        let r = ui.button(crate::i18n::tr_ui("Browse…"));
+                        push(&mut elems, "autoEdit.music.browse", &r, "Browse");
+                        if r.clicked() {
+                            browse = Some("music".into());
+                        }
+                    });
+                    check(ui, &mut elems, pre, p, "duck", "Lower the music under the voice");
+                    text(ui, &mut elems, pre, p, "narration", "Narration text (AI voice):", 260.0);
+                    radios(ui, &mut elems, pre, p, "vertical", "Short video:", &[("off", "None"), ("9:16", "Vertical 9:16"), ("1:1", "Square 1:1"), ("4:5", "Vertical 4:5")]);
+                    check(ui, &mut elems, pre, p, "cover", "Make a cover image");
+                    if p["cover"] == true {
+                        text(ui, &mut elems, pre, p, "coverTitle", "Cover title:", 260.0);
+                    }
+                    ui.label(
+                        RichText::new(crate::i18n::tr_ui(
+                            "Makes a new sequence from your footage. Everything stays editable on the timeline; one undo removes it. Steps that cannot run (no speech model, no music) are skipped.",
+                        ))
+                        .weak(),
+                    );
+                }
+                "sequence.makeCover" => {
+                    text(ui, &mut elems, pre, p, "title", "Title:", 260.0);
+                    number(ui, &mut elems, pre, p, "candidates", "Frames to compare:", 1.0..=48.0, "");
+                    ui.label(RichText::new(crate::i18n::tr_ui("The most striking frame of the sequence is exported as a PNG next to the project.")).weak());
+                }
                 "clip.censor" => {
                     radios(ui, &mut elems, pre, p, "style", "Style:", &[("mosaic", "Mosaic"), ("blur", "Blur")]);
                     radios(ui, &mut elems, pre, p, "shape", "Shape:", &[("ellipse", "Ellipse"), ("rectangle", "Rectangle")]);
@@ -917,7 +997,20 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
     for (id, r, l) in elems {
         app.auto.add(&id, r, &l);
     }
-    if let Some(k) = browse
+    if d.command == "sequence.autoEdit" && browse.as_deref() == Some("mediaText") {
+        // Add Files…: video files appended to the list
+        let files = app.hooks.pick_files.as_mut().map(|f| f(&["mp4", "mov", "m4v", "mkv", "webm", "avi", "mts", "mxf"])).unwrap_or_default();
+        if !files.is_empty() {
+            let mut t = d.params["mediaText"].as_str().unwrap_or_default().trim_end().to_string();
+            for f in files {
+                if !t.is_empty() {
+                    t.push('\n');
+                }
+                t.push_str(&f);
+            }
+            d.params["mediaText"] = json!(t);
+        }
+    } else if let Some(k) = browse
         && let Some(dir) = app.hooks.pick_folder.as_mut().and_then(|f| f())
     {
         d.params[k.as_str()] = json!(dir);
@@ -976,6 +1069,26 @@ fn run(app: &mut FilmcraftApp, d: &ClipDialogDraft) -> Result<Option<String>, St
         "file.saveAsTemplate" => {
             let r = s.execute("file.saveAsTemplate", p.clone()).map_err(|e| e.to_string())?;
             app.ui.status = crate::tf!("Saved template {}", "テンプレート {} を保存しました", r["path"].as_str().unwrap_or_default());
+            Ok(None)
+        }
+        "sequence.autoEdit" => {
+            let q = auto_edit_params(p);
+            let r = s.execute("sequence.autoEdit", q).map_err(|e| e.to_string())?;
+            let skipped: Vec<&str> = r["skipped"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            app.ui.status = if skipped.is_empty() {
+                crate::tf!("Auto Edit: {} ({:.1} s)", "自動編集: {}（{:.1} 秒）", r["name"].as_str().unwrap_or_default(), r["seconds"].as_f64().unwrap_or(0.0))
+            } else {
+                crate::tf!("Auto Edit done; skipped: {}", "自動編集が完了しました。スキップ: {}", skipped.join(" / "))
+            };
+            Ok(None)
+        }
+        "sequence.makeCover" => {
+            let mut q = json!({"candidates": p["candidates"].as_f64().unwrap_or(12.0).round().clamp(1.0, 48.0) as u64});
+            if let Some(t) = p["title"].as_str().filter(|t| !t.trim().is_empty()) {
+                q["title"] = json!(t);
+            }
+            let r = s.execute("sequence.makeCover", q).map_err(|e| e.to_string())?;
+            app.ui.status = crate::tf!("Cover image: {}", "カバー画像: {}", r["path"].as_str().unwrap_or_default());
             Ok(None)
         }
         "clip.sceneEditDetection" => {
@@ -1065,4 +1178,36 @@ pub fn search_bin_rows(
             draw_items(app, ui, &bin, row, actions);
         }
     }
+}
+
+/// The Auto Edit dialog's fields as `sequence.autoEdit` parameters: the file list (one path per
+/// line) becomes `media`, empty texts are left out, "None" short video is `false`.
+pub fn auto_edit_params(p: &Value) -> Value {
+    let mut q = json!({});
+    let media: Vec<String> =
+        p["mediaText"].as_str().unwrap_or_default().lines().map(|l| l.trim().trim_matches('"').to_string()).filter(|l| !l.is_empty()).collect();
+    if !media.is_empty() {
+        q["media"] = json!(media);
+    }
+    if p["items"].as_array().is_some_and(|a| !a.is_empty()) {
+        q["items"] = p["items"].clone();
+    }
+    for k in ["style", "order", "removeSilence", "transcribe", "captions", "transitions", "look", "duck", "cover"] {
+        if !p[k].is_null() {
+            q[k] = p[k].clone();
+        }
+    }
+    for k in ["music", "narration", "coverTitle"] {
+        if let Some(v) = p[k].as_str().map(str::trim).filter(|v| !v.is_empty()) {
+            q[k] = json!(v);
+        }
+    }
+    if let Some(l) = p["language"].as_str().filter(|l| !l.is_empty() && *l != "auto") {
+        q["language"] = json!(l);
+    }
+    q["vertical"] = match p["vertical"].as_str() {
+        Some(a @ ("9:16" | "1:1" | "4:5")) => json!(a),
+        _ => json!(false),
+    };
+    q
 }
