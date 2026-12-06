@@ -178,6 +178,50 @@ pub struct Interpretation {
     /// is edited into a sequence. None = one stereo clip of the first two channels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio_channels: Option<AudioChannelMap>,
+    /// Field Order: override how the footage's frames are scanned (None = from the file's
+    /// metadata, or measured from the pictures when the file does not say).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field_order: Option<SourceFieldOrder>,
+}
+
+/// How the frames of a piece of footage are scanned (Interpret Footage ▸ Field Order).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SourceFieldOrder {
+    /// Whole frames (no fields).
+    Progressive,
+    /// Interlaced, upper (even-line) field first.
+    UpperFirst,
+    /// Interlaced, lower (odd-line) field first.
+    LowerFirst,
+}
+
+impl SourceFieldOrder {
+    pub const ALL: [SourceFieldOrder; 3] = [SourceFieldOrder::Progressive, SourceFieldOrder::UpperFirst, SourceFieldOrder::LowerFirst];
+    /// Stable id for commands and files.
+    pub fn id(self) -> &'static str {
+        match self {
+            SourceFieldOrder::Progressive => "progressive",
+            SourceFieldOrder::UpperFirst => "upperFirst",
+            SourceFieldOrder::LowerFirst => "lowerFirst",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            SourceFieldOrder::Progressive => "No Fields (Progressive Scan)",
+            SourceFieldOrder::UpperFirst => "Upper Field First",
+            SourceFieldOrder::LowerFirst => "Lower Field First",
+        }
+    }
+    /// Parses an id, a label or the short forms `upper` / `lower` / `none`.
+    pub fn parse(s: &str) -> Option<SourceFieldOrder> {
+        match s.to_ascii_lowercase().as_str() {
+            "progressive" | "none" | "nofields" => Some(SourceFieldOrder::Progressive),
+            "upper" | "upperfirst" | "tff" | "top" => Some(SourceFieldOrder::UpperFirst),
+            "lower" | "lowerfirst" | "bff" | "bottom" => Some(SourceFieldOrder::LowerFirst),
+            _ => Self::ALL.into_iter().find(|o| o.label().eq_ignore_ascii_case(s)),
+        }
+    }
 }
 
 /// Modify ▸ Audio Channels: the clip channel format and, per audio clip, the source channels it

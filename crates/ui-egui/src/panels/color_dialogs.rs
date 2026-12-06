@@ -30,7 +30,14 @@ pub fn open_interpret(app: &mut FilmcraftApp, params: &Value) {
         .and_then(|i| app.session.execute("media.colorInfo", json!({"item": i})).ok())
         .and_then(|v| v["override"].as_str().map(str::to_string))
         .unwrap_or_else(|| "auto".into());
-    app.ui.color_dialog = Some(ColorDialog::Interpret { items, color_space: current });
+    let field_order = items
+        .first()
+        .and_then(|i| match app.session.project.item(filmcraft_project::ItemId(*i)).map(|it| &it.kind) {
+            Some(filmcraft_project::ItemKind::Media(m)) => m.interpret.field_order.map(|o| o.id().to_string()),
+            _ => None,
+        })
+        .unwrap_or_else(|| "auto".into());
+    app.ui.color_dialog = Some(ColorDialog::Interpret { items, color_space: current, field_order });
 }
 
 pub fn open_sequence(app: &mut FilmcraftApp) {
@@ -63,7 +70,7 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
     let mut apply: Option<(&'static str, Value)> = None;
     let mut close = false;
     match &mut d {
-        ColorDialog::Interpret { items, color_space } => {
+        ColorDialog::Interpret { items, color_space, field_order } => {
             let detected = items
                 .first()
                 .and_then(|i| app.session.execute("media.colorInfo", json!({"item": i})).ok())
@@ -96,9 +103,30 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                             }
                         }
                     });
+                    ui.add_space(6.0);
+                    ui.label(egui::RichText::new(crate::i18n::t("Field Order", "フィールドオーダー")).strong());
+                    let fo_auto = field_order.is_empty() || field_order == "auto";
+                    if radio(app, ui, "colorDialog.fieldOrder.auto", fo_auto, "Auto (file metadata, else measured from the pictures)") {
+                        *field_order = "auto".into();
+                    }
+                    for o in filmcraft_project::SourceFieldOrder::ALL {
+                        if radio(app, ui, &format!("colorDialog.fieldOrder.{}", o.id()), field_order == o.id(), o.label()) {
+                            *field_order = o.id().into();
+                        }
+                    }
+                    let b = ui.button(crate::i18n::tr_ui("Detect from Pictures"));
+                    app.auto.add("colorDialog.fieldOrder.detect", b.rect, "Detect from Pictures");
+                    if b.clicked()
+                        && let Some(i) = items.first()
+                        && let Ok(v) = app.session.execute("media.fieldOrder", json!({"item": i}))
+                        && let Some(o) = v["detected"]["order"].as_str()
+                    {
+                        *field_order = o.into();
+                    }
                     let (ok, cancel) = buttons(app, ui);
                     if ok {
-                        apply = Some(("clip.interpretFootage", json!({"items": items, "colorSpace": color_space})));
+                        let fo = if field_order.is_empty() { "auto" } else { field_order.as_str() };
+                        apply = Some(("clip.interpretFootage", json!({"items": items, "colorSpace": color_space, "fieldOrder": fo})));
                     }
                     close = ok || cancel;
                 });

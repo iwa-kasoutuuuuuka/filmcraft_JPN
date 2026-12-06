@@ -22,6 +22,7 @@
 | 声質変換で長いシリーズを作る | [voice-conversion-series.md](voice-conversion-series.md) |
 | 別の TTS アプリの作りと事故を知る | [other-tts-apps.md](other-tts-apps.md) |
 | ノイズ除去・チャプター・BGM・超解像など周辺ツール | [other-video-audio-tools.md](other-video-audio-tools.md) |
+| 古い VHS のキャプチャ映像をきれいにする(インターレース、色ずれ、ノイズ、GitHub の類例と計画) | [vhs-restoration.md](vhs-restoration.md) |
 | PC の置き場所、RAM ディスク、長時間ジョブの扱い | [other-video-audio-tools.md](other-video-audio-tools.md) 9 章、[tts-engine-notes.md](tts-engine-notes.md) 6 章、[tts-finetune-practice.md](tts-finetune-practice.md) 8 章 |
 | 既存の成果を流用して作り直す(話数の切り直し、辞書、主人公の学習) | [eve-burst-v2.md](eve-burst-v2.md) |
 | 口パク・瞬きの差分を画像生成で口・目だけ作り、元の絵に貼り込む | [eve-burst-assets.md](eve-burst-assets.md) の「画像生成で口・目だけ作り…」、道具 `tools/eve_burst/paste_patches.py` |
@@ -45,6 +46,7 @@
 | [voice-conversion-series.md](voice-conversion-series.md) | 声質変換 | VOICEVOX → Seed-VC。品質ゲート、設定の効き目、GPU・ディスクの取り合い |
 | [other-tts-apps.md](other-tts-apps.md) | 他プロジェクト | Q3-TTS、C-BoxTTS-C、StepAudioEX、VibeVoiceStudio(自作の TTS アプリ)の知見と事故 |
 | [other-video-audio-tools.md](other-video-audio-tools.md) | 他プロジェクト | VoiceClean AI、Movie Chapter Maker、ForgeBGM、HDRemasterer、De-VIEW・NX5PR の構成、作業環境の知見 |
+| [vhs-restoration.md](vhs-restoration.md) | 計画 | VHS 映像の傷みと直し方、FilmCraft の現状、GitHub の類例とライセンス、処理順、実装の段階(2026-12-06、未実装) |
 | [eve-burst-v2.md](eve-burst-v2.md) | 作品の記録 | 前作の第2版(25 話)の流れ、決定、数字、事故と対策、人の確認 |
 
 ## 3. 作品ごとの記録

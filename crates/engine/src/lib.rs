@@ -47,6 +47,7 @@ pub mod project_tools;
 pub mod proxies;
 pub mod relink;
 pub mod remix;
+pub mod restore;
 pub mod scene_detect;
 pub mod scopes;
 pub mod script_tools;
@@ -1103,6 +1104,8 @@ mod proxies_tests;
 mod relink_tests;
 #[cfg(test)]
 mod remix_tests;
+#[cfg(test)]
+mod restore_tests;
 #[cfg(test)]
 mod scopes_tests;
 #[cfg(test)]
