@@ -26,11 +26,15 @@ On the synthetic scene (160 × 120, 12 interlaced frames), against the field-rat
 
 | Method | Upper first | Lower first |
 |---|---|---|
-| `bob` | 37.5 dB | 37.5 dB |
+| `bob` | 37.1 dB | 37.1 dB |
 | line doubling | 23.9 dB | 23.9 dB |
 | weave (frame as stored) | 24.1 dB | 24.1 dB |
 
 Still fine detail (horizontal lines in a static area) comes back exactly.
+
+In the app (ffmpeg `testsrc2` 720 × 480, interlaced upper-first from 59.94p in 4:4:4, stored as YUY2 AVI, rendered on a
+59.94p sequence and compared with the progressive original through the same pipeline; RGB PSNR outside testsrc2's
+random-noise squares): as stored 25.2 dB, Always Deinterlace 34.8 dB; the kept field's lines are identical.
 
 ## Clean-room
 
@@ -42,3 +46,5 @@ comb metrics. No code of GPL/LGPL filters (yadif, bwdif, TDeint, NNEDI3, QTGMC's
 - Fine horizontal detail that *moves* falls back to the spatial guess, so it is softer than in a motion-compensated
   deinterlacer (planned: R5 in the plan).
 - Field order detection needs motion; a still clip gives no answer and the fallback order is used.
+- Detail that changes every field (a running counter burnt into the picture) can keep a faint trace of the
+  neighbouring fields. Motion is spread two pixels sideways to limit this.

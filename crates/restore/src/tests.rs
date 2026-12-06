@@ -85,6 +85,36 @@ fn edge_directed_interpolation_keeps_diagonals_smooth() {
     assert!(e > l + 3.0, "ELA {e:.2} dB vs line doubling {l:.2} dB");
 }
 
+/// A running counter: a thin bar that jumps 2 px between frames and is absent from the fields in
+/// between (pixels it covers in both frames show no change there).
+#[test]
+fn changing_thin_strokes_do_not_ghost() {
+    let pic = |j: usize| {
+        let mut p = YuvPlanes::filled(64, 32, [0.2, 0.5, 0.5]);
+        let x0 = match j % 4 {
+            0 => Some(20),
+            2 => Some(22),
+            _ => None,
+        };
+        if let Some(x0) = x0 {
+            for y in 8..24 {
+                for x in x0..x0 + 4 {
+                    p.y.data[y * 64 + x] = 0.9;
+                }
+            }
+        }
+        p
+    };
+    let truth: Vec<YuvPlanes> = (0..12).map(pic).collect();
+    let frames = degrade::interlace(&truth, FieldOrder::UpperFirst);
+    for i in 1..frames.len() - 1 {
+        let got = bob(Some(&frames[i - 1].y), &frames[i].y, Some(&frames[i + 1].y), Parity::Top, true);
+        // inside the bar, away from its top and bottom edges (ambiguous for any bob)
+        let p = psnr(&crop(&got, 16, 30, 10, 22), &crop(&truth[2 * i].y, 16, 30, 10, 22));
+        assert!(p > 30.0, "frame {i}: {p:.2} dB");
+    }
+}
+
 #[test]
 fn bob_handles_hostile_sizes() {
     let empty = Plane::new(0, 0);

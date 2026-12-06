@@ -13,7 +13,8 @@
 //!    against each other, and the kept field against the same field one frame earlier and later —
 //!    bounds how far the result may stray from the temporal guess. The spatial guess is clamped
 //!    into that band: still areas take the temporal guess (no line flicker, full detail), moving
-//!    areas take the spatial guess (no combing).
+//!    areas take the spatial guess (no combing). Motion found at a pixel also counts for the two
+//!    pixels on either side, so thin strokes that change shape between fields do not ghost.
 //!
 //! Without the neighbour the temporal guess needs (the first or last frame of a clip) the spatial
 //! guess is used alone.
@@ -21,6 +22,9 @@
 use rayon::prelude::*;
 
 use crate::{Parity, Plane, YuvPlanes};
+
+/// How many pixels sideways the motion found at a pixel also counts.
+const MOTION_REACH: usize = 2;
 
 /// The picture of field `keep` of `cur`, at full height. `keep_is_first`: whether `keep` is the
 /// field displayed first in its frame (decides which neighbour holds the opposite field that came
@@ -50,22 +54,34 @@ pub fn bob(prev: Option<&Plane>, cur: &Plane, next: Option<&Plane>, keep: Parity
         if ra.len() != w || rb.len() != w {
             return;
         }
+        let Some((oa, ob)) = temporal else {
+            for x in 0..w {
+                row[x] = ela(ra, rb, x);
+            }
+            return;
+        };
+        // per column: the temporal guess and the local motion
+        let mut t = vec![0.0f32; w];
+        let mut motion = vec![0.0f32; w];
         for x in 0..w {
             let s = ela(ra, rb, x);
-            row[x] = match temporal {
-                None => s,
-                Some((oa, ob)) => {
-                    let (ta, tb) = (oa.row(y).get(x).copied().unwrap_or(s), ob.row(y).get(x).copied().unwrap_or(s));
-                    let t = 0.5 * (ta + tb);
-                    let mut diff = 0.5 * (ta - tb).abs();
-                    for f in [prev, next].into_iter().flatten() {
-                        let d = 0.5 * ((f.at(x as isize, ya as isize) - ra[x]).abs() + (f.at(x as isize, yb as isize) - rb[x]).abs());
-                        diff = diff.max(d);
-                    }
-                    // (max/min, not clamp: clamp panics on NaN bounds from hostile samples)
-                    if t.is_finite() && diff.is_finite() { s.max(t - diff).min(t + diff) } else { s }
-                }
-            };
+            let (ta, tb) = (oa.row(y).get(x).copied().unwrap_or(s), ob.row(y).get(x).copied().unwrap_or(s));
+            t[x] = 0.5 * (ta + tb);
+            let mut m = 0.5 * (ta - tb).abs();
+            for f in [prev, next].into_iter().flatten() {
+                let d = 0.5 * ((f.at(x as isize, ya as isize) - ra[x]).abs() + (f.at(x as isize, yb as isize) - rb[x]).abs());
+                m = m.max(d);
+            }
+            motion[x] = m;
+            row[x] = s;
+        }
+        for x in 0..w {
+            // motion counts for its neighbours too: a thin stroke that changes shape (a digit of a
+            // running counter) can keep some pixels unchanged between the measured fields
+            let diff = motion[x.saturating_sub(MOTION_REACH)..(x + MOTION_REACH + 1).min(w)].iter().copied().fold(0.0f32, f32::max);
+            let (s, tg) = (row[x], t[x]);
+            // (max/min, not clamp: clamp panics on NaN bounds from hostile samples)
+            row[x] = if tg.is_finite() && diff.is_finite() { s.max(tg - diff).min(tg + diff) } else { s };
         }
     });
     out
