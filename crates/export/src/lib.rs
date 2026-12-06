@@ -791,6 +791,13 @@ impl VideoEncoder for ProResEncoder {
     fn sample_entry(&self) -> SampleEntry {
         let mut e = SampleEntry::prores(filmcraft_isobmff::FourCc(self.profile.fourcc()), self.w as u16, self.h as u16);
         self.signal.apply_to(&mut e, true);
+        // ProRes in MOV carries a `colr` (nclc) for SDR too, as QuickTime writes it: without one
+        // readers that look only at the container (the ffprobe of Ubuntu 24.04) report no colour and
+        // players guess
+        if let Some(v) = e.video.as_mut().filter(|v| v.color.is_none()) {
+            let s = self.signal;
+            v.color = Some(filmcraft_isobmff::ColorInfo::Nclc { primaries: s.primaries.into(), transfer: s.transfer.into(), matrix: s.matrix.into() });
+        }
         e
     }
     fn timescale(&self) -> u32 {

@@ -430,6 +430,21 @@ fn hdr_exports_signal_pq_and_hlg() {
     }
 }
 
+/// Regression (Linux CI): an SDR ProRes export had no `colr`, so ffprobe builds that read the colour
+/// only from the container (Ubuntu 24.04's) reported none. It now carries a BT.709 `nclc`.
+#[test]
+fn sdr_prores_mov_carries_a_rec709_colr() {
+    let (p, seq, m) = project();
+    let path = tmp("sdr-colr.mov");
+    let s = ExportSettings { format: Format::ProRes, path: path.clone(), include_audio: false, ..Default::default() };
+    export(&p, seq, &s, &m, &Progress::default()).unwrap();
+    let bytes: Arc<[u8]> = std::fs::read(&path).unwrap().into();
+    let mov = filmcraft_isobmff::open(bytes).unwrap();
+    let vt = &mov.tracks[mov.track_of_kind(filmcraft_isobmff::TrackKind::Video).unwrap()];
+    let color = vt.entries[0].video.as_ref().and_then(|v| v.color.clone());
+    assert_eq!(color, Some(filmcraft_isobmff::ColorInfo::Nclc { primaries: 1, transfer: 1, matrix: 1 }), "{path}");
+}
+
 /// A hardware encoder that fails on its first picture (`hw`): only for exports whose path says so.
 struct FailingHardware;
 
