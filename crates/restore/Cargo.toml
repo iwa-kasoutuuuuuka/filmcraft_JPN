@@ -12,3 +12,8 @@ workspace = true
 [dependencies]
 filmcraft-frame = { workspace = true }
 rayon = { workspace = true }
+
+[dev-dependencies]
+# the vhs_capture example renders FilmCraft's demo scenes (tests and examples only: no layering edge)
+filmcraft-media = { workspace = true }
+filmcraft-time = { workspace = true }

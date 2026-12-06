@@ -57,6 +57,7 @@ fn detection_json(d: &filmcraft_restore::field_order::Detection) -> Value {
     json!({
         "order": d.order.map(|o| source_order(o).id()),
         "confidence": if d.confidence().is_finite() { json!(d.confidence()) } else { Value::Null },
+        "score": d.score,
         "upperFirstComb": d.upper_first_comb,
         "lowerFirstComb": d.lower_first_comb,
         "frameComb": d.frame_comb,

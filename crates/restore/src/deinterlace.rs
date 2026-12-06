@@ -15,6 +15,10 @@
 //!    into that band: still areas take the temporal guess (no line flicker, full detail), moving
 //!    areas take the spatial guess (no combing). Motion found at a pixel also counts for the two
 //!    pixels on either side, so thin strokes that change shape between fields do not ghost.
+//! 4. **Weave check.** Where the temporal guess lies between the kept lines above and below (with
+//!    a little tolerance), weaving it in cannot comb, so it is used even when things move: slow
+//!    motion keeps its fine detail (thin lit windows of a slowly panning night scene) instead of
+//!    falling back to the softer spatial guess.
 //!
 //! Without the neighbour the temporal guess needs (the first or last frame of a clip) the spatial
 //! guess is used alone.
@@ -25,6 +29,9 @@ use crate::{Parity, Plane, YuvPlanes};
 
 /// How many pixels sideways the motion found at a pixel also counts.
 const MOTION_REACH: usize = 2;
+/// How far (as a share of the gap between the kept lines) the temporal guess may lie outside them
+/// and still be woven in.
+const WEAVE_TOLERANCE: f32 = 0.1;
 
 /// The picture of field `keep` of `cur`, at full height. `keep_is_first`: whether `keep` is the
 /// field displayed first in its frame (decides which neighbour holds the opposite field that came
@@ -80,8 +87,17 @@ pub fn bob(prev: Option<&Plane>, cur: &Plane, next: Option<&Plane>, keep: Parity
             // running counter) can keep some pixels unchanged between the measured fields
             let diff = motion[x.saturating_sub(MOTION_REACH)..(x + MOTION_REACH + 1).min(w)].iter().copied().fold(0.0f32, f32::max);
             let (s, tg) = (row[x], t[x]);
-            // (max/min, not clamp: clamp panics on NaN bounds from hostile samples)
-            row[x] = if tg.is_finite() && diff.is_finite() { s.max(tg - diff).min(tg + diff) } else { s };
+            // the temporal guess woven between the kept lines makes no comb: keep its detail
+            let (lo, hi) = (ra[x].min(rb[x]), ra[x].max(rb[x]));
+            let tol = WEAVE_TOLERANCE * (hi - lo);
+            row[x] = if !tg.is_finite() || !diff.is_finite() {
+                s
+            } else if tg >= lo - tol && tg <= hi + tol {
+                tg
+            } else {
+                // (max/min, not clamp: clamp panics on NaN bounds from hostile samples)
+                s.max(tg - diff).min(tg + diff)
+            };
         }
     });
     out

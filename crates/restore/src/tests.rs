@@ -115,6 +115,42 @@ fn changing_thin_strokes_do_not_ghost() {
     }
 }
 
+/// Thin lit windows (2 lines tall) of a night scene panning slowly sideways: weaving would
+/// barely comb, so the deinterlacer must not throw their detail away for the spatial guess.
+#[test]
+fn slow_pans_keep_thin_detail() {
+    let pic = |j: usize| {
+        let mut p = YuvPlanes::filled(96, 48, [0.08, 0.5, 0.5]);
+        let dx = 0.5 * j as f32;
+        for y in 0..48 {
+            for x in 0..96 {
+                // windows: 6 wide, 2 tall, on a 10 × 5 grid, moving right
+                let xf = (x as f32 - dx).rem_euclid(10.0);
+                let k = (6.0 - xf).clamp(0.0, 1.0);
+                if y % 5 < 2 {
+                    p.y.data[y * 96 + x] = 0.08 + 0.7 * k;
+                }
+            }
+        }
+        p
+    };
+    let truth: Vec<YuvPlanes> = (0..16).map(pic).collect();
+    let frames = degrade::interlace(&truth, FieldOrder::UpperFirst);
+    let (mut b, mut w, mut n) = (0.0, 0.0, 0.0);
+    for i in 1..frames.len() - 1 {
+        for second in [false, true] {
+            let keep = FieldOrder::UpperFirst.field(second);
+            let got = bob(Some(&frames[i - 1].y), &frames[i].y, Some(&frames[i + 1].y), keep, !second);
+            let want = &truth[2 * i + usize::from(second)].y;
+            b += psnr(&got, want);
+            w += psnr(&frames[i].y, want);
+            n += 1.0;
+        }
+    }
+    let (b, w) = (b / n, w / n);
+    assert!(b > w + 1.0, "bob {b:.2} dB vs weave {w:.2} dB");
+}
+
 #[test]
 fn bob_handles_hostile_sizes() {
     let empty = Plane::new(0, 0);
@@ -158,7 +194,7 @@ fn field_order_is_detected_both_ways() {
         let frames: Vec<Plane> = degrade::interlace(&truth, order).into_iter().map(|f| f.y).collect();
         let d = field_order::detect(&frames);
         assert_eq!(d.order, Some(order), "{d:?}");
-        assert!(d.confidence() > 1.5, "{d:?}");
+        assert!(d.confidence() > 2.0 * field_order::MIN_CONFIDENCE, "{d:?}");
     }
 }
 
@@ -168,6 +204,20 @@ fn field_order_detection_survives_vhs_damage() {
     for order in [FieldOrder::UpperFirst, FieldOrder::LowerFirst] {
         let frames: Vec<Plane> = Vhs::default().capture(&truth, order, 7).into_iter().map(|f| f.y).collect();
         assert_eq!(field_order::detect(&frames).order, Some(order));
+    }
+}
+
+/// A noisy, worn tape: heavy noise and jitter must not hide the order.
+#[test]
+fn field_order_detection_survives_heavy_tape_noise() {
+    let truth = synth::fields(W, H, 20);
+    let worn = Vhs { noise_y: 0.08, noise_c: 0.08, jitter: 1.2, dropouts: 8, ..Vhs::default() };
+    for order in [FieldOrder::UpperFirst, FieldOrder::LowerFirst] {
+        for seed in 1..4 {
+            let frames: Vec<Plane> = worn.capture(&truth, order, seed).into_iter().map(|f| f.y).collect();
+            let d = field_order::detect(&frames);
+            assert_eq!(d.order, Some(order), "seed {seed}: {d:?}");
+        }
     }
 }
 
