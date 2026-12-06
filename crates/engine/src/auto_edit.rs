@@ -35,7 +35,15 @@
 //!    `highlight` (`sequence.makeHighlight`: the liveliest 15–180 s as a short of its own);
 //! 9. **vertical**: a 9:16 / 1:1 / 4:5 version with captions styled for it (`sequence.makeShort`
 //!    without removing silence again, since that already happened);
-//! 10. **cover**: `cover` = a PNG path (or `true` for one beside the project, else beside the first clip): see `makeCover`.
+//! 10. **cover**: `cover` = a PNG path (or `true` for one beside the project, else beside the first clip): see `makeCover`;
+//! 11. **thumbnails**: `thumbnails` = how many candidates (`sequence.makeThumbnails`), in the same folder.
+//!
+//! Also: `karaoke` (the style's choice by default) lights up the word being spoken in the
+//! captions, and with two or more speakers in the transcript their captions get their own colour
+//! and side (`speakerCaptions`, `captions.styleBySpeaker`); after the jump-cut zoom, `hook` puts
+//! the liveliest 2–15 s at the very start (`sequence.addHook`) and `broll` (a folder or files)
+//! lays cutaways over the talk (`sequence.addBroll`); `shorts` makes that many highlight shorts
+//! that do not overlap (`sequence.makeHighlights`).
 //!
 //! `project: "path.fcproj"` saves the project afterwards.
 //!
@@ -94,6 +102,8 @@ pub struct Style {
     pub beat_sync: bool,
     /// Push every other piece of a jump-cut run in to this Motion scale (percent), or leave them.
     pub zoom: Option<f64>,
+    /// Karaoke captions: the word being spoken lights up.
+    pub karaoke: bool,
     /// File name words that make a music file fit this style.
     pub music_keywords: &'static [&'static str],
 }
@@ -119,6 +129,7 @@ pub const STYLES: [Style; 6] = [
         music_lufs: -30.0,
         beat_sync: false,
         zoom: Some(110.0),
+        karaoke: false,
         music_keywords: &["talk", "vlog", "chill", "lofi", "トーク"],
     },
     Style {
@@ -140,6 +151,7 @@ pub const STYLES: [Style; 6] = [
         music_lufs: -32.0,
         beat_sync: false,
         zoom: Some(115.0),
+        karaoke: true,
         music_keywords: &["game", "gaming", "edm", "electro", "ゲーム"],
     },
     Style {
@@ -161,6 +173,7 @@ pub const STYLES: [Style; 6] = [
         music_lufs: -28.0,
         beat_sync: false,
         zoom: Some(120.0),
+        karaoke: true,
         music_keywords: &["variety", "pop", "funny", "comedy", "バラエティ"],
     },
     Style {
@@ -182,6 +195,7 @@ pub const STYLES: [Style; 6] = [
         music_lufs: -30.0,
         beat_sync: false,
         zoom: None,
+        karaoke: false,
         music_keywords: &["cooking", "kitchen", "acoustic", "jazz", "料理"],
     },
     Style {
@@ -203,6 +217,7 @@ pub const STYLES: [Style; 6] = [
         music_lufs: -22.0,
         beat_sync: true,
         zoom: None,
+        karaoke: false,
         music_keywords: &["travel", "cinematic", "upbeat", "adventure", "旅"],
     },
     Style {
@@ -224,6 +239,7 @@ pub const STYLES: [Style; 6] = [
         music_lufs: -30.0,
         beat_sync: false,
         zoom: Some(108.0),
+        karaoke: true,
         music_keywords: &["unboxing", "review", "tech", "corporate", "開封"],
     },
 ];
@@ -244,6 +260,7 @@ fn style_json(s: &Style) -> Value {
         "musicLufs": s.music_lufs,
         "beatSync": s.beat_sync,
         "zoomCuts": s.zoom,
+        "karaoke": s.karaoke,
         "musicKeywords": s.music_keywords,
     })
 }
@@ -255,7 +272,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
             label: "Auto Edit…",
             menu: &["Sequence"],
             shortcut: None,
-            params: r#"{"media":[path]?,"items":[id]?,"order":"captured"|"name"|"given"="captured","style":"talk"|"game"|"variety"|"cooking"|"travel"|"unboxing"="talk","name":str?,"removeSilence":bool=true,"thresholdDb":f64?,"minSeconds":f64?,"keepSeconds":f64?,"transcribe":bool=true,"language":"auto"|"ja"|"zh"|"en"|ISO 639-1?,"removeFillers":bool?,"captions":bool=true,"transitions":bool=true,"look":bool|"<Lumetri preset>"=true,"music":path|folder?,"musicLufs":f64?,"duck":bool=true,"beatSync":bool?,"narration":str?,"voice":str?,"zoomCuts":bool|f64?,"chapters":bool|path=false,"highlight":bool|15..180=false,"vertical":false|"9:16"|"1:1"|"4:5"=false,"cover":bool|path?,"coverTitle":str?,"project":path?}"#,
+            params: r#"{"media":[path]?,"items":[id]?,"order":"captured"|"name"|"given"="captured","style":"talk"|"game"|"variety"|"cooking"|"travel"|"unboxing"="talk","name":str?,"removeSilence":bool=true,"thresholdDb":f64?,"minSeconds":f64?,"keepSeconds":f64?,"transcribe":bool=true,"language":"auto"|"ja"|"zh"|"en"|ISO 639-1?,"removeFillers":bool?,"captions":bool=true,"transitions":bool=true,"look":bool|"<Lumetri preset>"=true,"music":path|folder?,"musicLufs":f64?,"duck":bool=true,"beatSync":bool?,"narration":str?,"voice":str?,"zoomCuts":bool|f64?,"chapters":bool|path=false,"highlight":bool|15..180=false,"shorts":bool|1..10=false,"hook":bool|2..15=false,"broll":folder|path|[path]?,"karaoke":bool?,"speakerCaptions":bool=true,"thumbnails":bool|1..6=false,"vertical":false|"9:16"|"1:1"|"4:5"=false,"cover":bool|path?,"coverTitle":str?,"project":path?}"#,
             enabled: always,
             run: auto_edit,
             journal: true,
@@ -285,7 +302,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
             label: "Make Cover Image…",
             menu: &["Sequence"],
             shortcut: None,
-            params: r#"{"path":str?,"time":ticks?,"seconds":f64?,"title":str?,"titleSize":px=120,"candidates":n=12}"#,
+            params: r##"{"path":str?,"time":ticks?,"seconds":f64?,"title":str?,"titleSize":px=120,"titleColor":"#rrggbb"="#ffffff","candidates":n=12}"##,
             enabled: has_seq,
             run: make_cover,
             journal: false,
@@ -343,7 +360,7 @@ pub fn capture_time(s: &Session, path: &str) -> Option<(i64, &'static str)> {
     Some((i64::try_from(secs).ok()?, "file"))
 }
 
-fn item_path(s: &Session, id: ItemId) -> Option<String> {
+pub(crate) fn item_path(s: &Session, id: ItemId) -> Option<String> {
     match &s.project.item(id)?.as_media()?.media {
         MediaRef::File { path } => Some(path.clone()),
         MediaRef::Generator(_) => None,
@@ -351,7 +368,7 @@ fn item_path(s: &Session, id: ItemId) -> Option<String> {
 }
 
 /// `name` with the characters Windows does not allow in file names replaced by `_`.
-fn file_safe(name: &str) -> String {
+pub(crate) fn file_safe(name: &str) -> String {
     let s: String = name.chars().map(|c| if matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() { '_' } else { c }).collect();
     let s = s.trim().trim_end_matches('.').to_string();
     if s.is_empty() { "cover".to_string() } else { s }
@@ -603,6 +620,38 @@ fn auto_edit(s: &mut Session, p: &Value) -> Result<Value> {
                 .ok_or_else(|| bad(CMD, "`highlight` must be true, false or a length from 15 to 180 seconds"))?,
         ),
     };
+    let karaoke = flag(p, "karaoke", st.karaoke)?;
+    let speaker_captions = flag(p, "speakerCaptions", true)?;
+    let hook: Option<f64> = match p.get("hook") {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => None,
+        Some(Value::Bool(true)) => Some(5.0),
+        Some(v) => Some(
+            v.as_f64()
+                .filter(|x| x.is_finite() && (2.0..=15.0).contains(x))
+                .ok_or_else(|| bad(CMD, "`hook` must be true, false or a length from 2 to 15 seconds"))?,
+        ),
+    };
+    let broll: Option<Value> = match p.get("broll") {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => None,
+        Some(Value::String(f)) if !f.trim().is_empty() => {
+            Some(if s.services.list_dir(f).is_some_and(|r| r.is_ok()) { json!({"folder": f}) } else { json!({"media": [f]}) })
+        }
+        Some(Value::Array(a)) if a.iter().all(Value::is_string) && !a.is_empty() => Some(json!({"media": a})),
+        Some(_) => return Err(bad(CMD, "`broll` must be a folder, a file path or a list of file paths")),
+    };
+    let count_p = |k: &str, max: f64| -> Result<Option<usize>> {
+        match p.get(k) {
+            None | Some(Value::Null) | Some(Value::Bool(false)) => Ok(None),
+            Some(Value::Bool(true)) => Ok(Some(3)),
+            Some(v) => v
+                .as_f64()
+                .filter(|x| x.is_finite() && (1.0..=max).contains(x))
+                .map(|x| Some(x.round() as usize))
+                .ok_or_else(|| bad(CMD, format!("`{k}` must be true, false or a number from 1 to {max}"))),
+        }
+    };
+    let shorts = count_p("shorts", 10.0)?;
+    let thumbnails = count_p("thumbnails", 6.0)?;
     let media = strs_p(p, "media");
     let given_items = ids_p(p, "items");
     if media.is_empty() && given_items.is_empty() {
@@ -705,10 +754,18 @@ fn auto_edit(s: &mut Session, p: &Value) -> Result<Value> {
         // 4. captions
         if captions {
             if has_words(s) {
-                match s.execute("transcript.createCaptions", json!({"maxChars": st.caption_chars, "lines": 2, "name": "Auto Edit"})) {
+                match s.execute("transcript.createCaptions", json!({"maxChars": st.caption_chars, "lines": 2, "name": "Auto Edit", "karaoke": karaoke})) {
                     Ok(r) => {
                         let styled = style_captions(s, st)?;
-                        steps.push(json!({"step": "captions", "captions": r["captions"], "tracks": styled}));
+                        steps.push(json!({"step": "captions", "captions": r["captions"], "tracks": styled, "karaoke": karaoke}));
+                        // a conversation: each speaker in their own colour, on their own side
+                        let talkers = s.active_sequence().map(|q| q.caption_tracks.iter().map(|t| t.speakers().len()).max().unwrap_or(0)).unwrap_or(0);
+                        if speaker_captions && talkers >= 2 {
+                            match s.execute("captions.styleBySpeaker", json!({})) {
+                                Ok(_) => steps.push(json!({"step": "speakerCaptions", "speakers": talkers})),
+                                Err(e) => skipped.push(format!("speakerCaptions: {e}")),
+                            }
+                        }
                     }
                     Err(e) => skipped.push(format!("captions: {e}")),
                 }
@@ -742,6 +799,22 @@ fn auto_edit(s: &mut Session, p: &Value) -> Result<Value> {
                 Ok(r) if r["zoomed"].as_u64().unwrap_or(0) > 0 => steps.push(json!({"step": "zoomCuts", "zoom": z, "zoomed": r["zoomed"], "cuts": r["cuts"]})),
                 Ok(_) => {}
                 Err(e) => skipped.push(format!("zoomCuts: {e}")),
+            }
+        }
+
+        // 5c. opening hook: the liveliest few seconds again at the very start
+        if let Some(secs) = hook {
+            match s.execute("sequence.addHook", json!({"seconds": secs})) {
+                Ok(r) => steps.push(json!({"step": "hook", "fromSeconds": r["fromSeconds"], "seconds": r["seconds"]})),
+                Err(e) => skipped.push(format!("hook: {e}")),
+            }
+        }
+
+        // 5d. B-roll over the talk
+        if let Some(q) = &broll {
+            match s.execute("sequence.addBroll", q.clone()) {
+                Ok(r) => steps.push(json!({"step": "broll", "placed": r["placed"], "track": r["track"]})),
+                Err(e) => skipped.push(format!("broll: {e}")),
             }
         }
 
@@ -828,6 +901,20 @@ fn auto_edit(s: &mut Session, p: &Value) -> Result<Value> {
             s.execute("sequence.open", json!({"item": seq.0}))?;
         }
 
+        // 8d. several shorts
+        let mut shorts_out = Value::Null;
+        if let Some(n) = shorts {
+            let q = json!({"count": n, "seconds": highlight.unwrap_or(45.0), "aspect": vertical.unwrap_or("9:16"), "captions": captions && has_words(s), "name": format!("{name} Short")});
+            match s.execute("sequence.makeHighlights", q) {
+                Ok(r) => {
+                    shorts_out = json!(r["shorts"].as_array().into_iter().flatten().map(|x| x["output"].clone()).collect::<Vec<_>>());
+                    steps.push(json!({"step": "shorts", "count": r["count"], "sequences": shorts_out}));
+                }
+                Err(e) => skipped.push(format!("shorts: {e}")),
+            }
+            s.execute("sequence.open", json!({"item": seq.0}))?;
+        }
+
         // 9. vertical version
         let mut out_seq = seq;
         if let Some(aspect) = vertical {
@@ -872,9 +959,32 @@ fn auto_edit(s: &mut Session, p: &Value) -> Result<Value> {
                 Err(e) => skipped.push(format!("cover: {e}")),
             }
         }
+        // 11. thumbnail candidates, beside the cover
+        let mut thumbs_out = Value::Null;
+        if let Some(n) = thumbnails {
+            let project = str_p(p, "project").filter(|x| !x.is_empty()).map(str::to_string);
+            let dir = project
+                .or_else(|| info.first().and_then(|x| item_path(s, x.0)))
+                .and_then(|f| std::path::Path::new(&f).parent().map(|d| d.to_string_lossy().into_owned()));
+            let mut q = json!({"count": n});
+            if let Some(d) = dir {
+                q["dir"] = json!(d);
+            }
+            if let Some(t) = str_p(p, "coverTitle") {
+                q["title"] = json!(t);
+            }
+            match s.execute("sequence.makeThumbnails", q) {
+                Ok(r) => {
+                    thumbs_out = json!(r["thumbnails"].as_array().into_iter().flatten().map(|x| x["path"].clone()).collect::<Vec<_>>());
+                    steps.push(json!({"step": "thumbnails", "count": r["count"], "paths": thumbs_out}));
+                }
+                Err(e) => skipped.push(format!("thumbnails: {e}")),
+            }
+        }
         let duration = s.project.sequence(seq).map(|q| q.duration()).unwrap_or_default();
         Ok(json!({"sequence": seq.0, "output": out_seq.0, "name": name, "style": st.id, "order": order, "clips": clips,
-                  "duration": duration.0, "seconds": duration.seconds(), "steps": steps, "skipped": skipped, "cover": cover_out, "highlight": highlight_out}))
+                  "duration": duration.0, "seconds": duration.seconds(), "steps": steps, "skipped": skipped, "cover": cover_out, "highlight": highlight_out,
+                  "shorts": shorts_out, "thumbnails": thumbs_out}))
     })();
     match built {
         Ok(mut r) => {
@@ -943,7 +1053,7 @@ pub fn frame_score(w: usize, h: usize, rgba: &[u8]) -> f64 {
     (std + 0.6 * colour + 2.0 * detail) * exposure
 }
 
-fn make_cover(s: &mut Session, p: &Value) -> Result<Value> {
+pub(crate) fn make_cover(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "sequence.makeCover";
     let q = s.active_sequence().ok_or(EngineError::NoSequence)?;
     let dur = q.duration();
@@ -981,7 +1091,7 @@ fn make_cover(s: &mut Session, p: &Value) -> Result<Value> {
             titled = true;
             let _ = s.execute(
                 "graphics.set",
-                json!({"props": {"font_style": "Bold", "fill_color": "#ffffff", "stroke": true, "stroke_width": (size / 12.0).max(1.0), "align": "center",
+                json!({"props": {"font_style": "Bold", "fill_color": str_p(p, "titleColor").filter(|c| crate::finishing::is_hex_colour(c)).unwrap_or("#ffffff"), "stroke": true, "stroke_width": (size / 12.0).max(1.0), "align": "center",
                                   "position": [f64::from(w) / 2.0, f64::from(h) * 0.82]}, "time": chosen.0}),
             );
         }

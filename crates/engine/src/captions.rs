@@ -192,7 +192,8 @@ fn track_json(s: &Session, t: &CaptionTrack, index: usize) -> Value {
             "background": t.style.background, "backgroundColor": hex(t.style.background_color),
             "align": format!("{:?}", t.style.align).to_lowercase(), "anchor": format!("{:?}", t.style.anchor).to_lowercase(),
             "margin": t.style.margin, "lineSpacing": t.style.line_spacing, "outline": t.style.outline, "outlineColor": hex(t.style.outline_color),
-            "speakerColors": t.style.speaker_colors,
+            "speakerColors": t.style.speaker_colors, "speakerSides": t.style.speaker_sides,
+            "karaoke": t.style.karaoke, "highlightColor": hex(t.style.highlight_color),
         },
         "speakers": t.speakers(),
         "captions": t.captions.iter().map(|c| caption_json(s, c)).collect::<Vec<_>>(),
@@ -300,7 +301,7 @@ pub fn commands() -> Vec<CommandSpec> {
             "Caption Track Style",
             &[],
             None,
-            r##"{"track":id|"C1","font":str?,"size":f32?,"color":"#rrggbb[aa]"?,"background":bool?,"backgroundColor":"#rrggbbaa"?,"align":"left|center|right"?,"anchor":"top|middle|bottom"?,"margin":0..0.45 (fraction of frame height)?,"lineSpacing":f32?,"outline":f32?,"outlineColor":str?,"speakerColors":bool?,"reset":bool?}"##,
+            r##"{"track":id|"C1","font":str?,"size":f32?,"color":"#rrggbb[aa]"?,"background":bool?,"backgroundColor":"#rrggbbaa"?,"align":"left|center|right"?,"anchor":"top|middle|bottom"?,"margin":0..0.45 (fraction of frame height)?,"lineSpacing":f32?,"outline":f32?,"outlineColor":str?,"speakerColors":bool?,"speakerSides":bool?,"karaoke":bool?,"highlightColor":"#rrggbb[aa]"?,"reset":bool?}"##,
             has_caption_track,
             |s, p| {
                 let tid = track_param(s, p).ok_or_else(|| bad("captions.setStyle", "no such caption track"))?;
@@ -336,6 +337,15 @@ pub fn commands() -> Vec<CommandSpec> {
                     }
                     if let Some(v) = bool_p(&p, "speakerColors") {
                         y.speaker_colors = v;
+                    }
+                    if let Some(v) = bool_p(&p, "speakerSides") {
+                        y.speaker_sides = v;
+                    }
+                    if let Some(v) = bool_p(&p, "karaoke") {
+                        y.karaoke = v;
+                    }
+                    if let Some(c) = p.get("highlightColor").and_then(parse_color) {
+                        y.highlight_color = c;
                     }
                     if let Some(v) = f64_p(&p, "margin") {
                         y.margin = (v as f32).clamp(0.0, 0.45);

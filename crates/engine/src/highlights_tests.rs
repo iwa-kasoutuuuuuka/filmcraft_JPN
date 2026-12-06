@@ -217,3 +217,79 @@ fn auto_edit_adds_chapters_and_a_highlight() {
         assert!(s.execute("sequence.autoEdit", q).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn several_shorts_that_do_not_overlap() {
+    let dir = tmp_dir("hl-shorts");
+    let p = dir.join("long.mov");
+    // 60 s, loud at 5–20 s and 40–55 s
+    make_movie_with_audio(&p, DemoScene::Forest, 96, 54, 60 * 24, &tone(60.0, &[(5.0, 20.0), (40.0, 55.0)]));
+    let mut s = Session::default();
+    let item = s.execute("file.import", json!({"paths": [p.to_string_lossy()]})).unwrap()["items"][0].as_u64().unwrap();
+    s.execute("file.newSequenceFromClip", json!({"items": [item]})).unwrap();
+    let original = s.state.active_sequence.unwrap();
+    let n0 = s.history.undo.len();
+    let r = s.execute("sequence.makeHighlights", json!({"count": 2, "seconds": 15, "aspect": "none"})).unwrap();
+    let shorts = r["shorts"].as_array().unwrap();
+    assert_eq!(shorts.len(), 2, "{r}");
+    let (a0, a1) = (shorts[0]["startSeconds"].as_f64().unwrap(), shorts[1]["startSeconds"].as_f64().unwrap());
+    // in the order they come, each on one loud part
+    assert!((a0 - 5.0).abs() < 1.0 && (a1 - 40.0).abs() < 1.0, "{r}");
+    assert!(shorts[0]["name"].as_str().unwrap().ends_with(" 1"));
+    for x in shorts {
+        let q = s.project.sequence(filmcraft_project::ItemId(x["sequence"].as_u64().unwrap())).unwrap();
+        assert!((q.duration().seconds() - 15.0).abs() < 0.1);
+    }
+    // the original is open again and untouched; one undo step
+    assert_eq!(s.state.active_sequence, Some(original));
+    assert!((s.active_sequence().unwrap().duration().seconds() - 60.0).abs() < 0.1);
+    assert_eq!(s.history.undo.len(), n0 + 1);
+    s.undo();
+    assert!(shorts.iter().all(|x| s.project.item(filmcraft_project::ItemId(x["sequence"].as_u64().unwrap())).is_none()));
+    // more asked than fit: as many as fit
+    let r = s.execute("sequence.makeHighlights", json!({"count": 10, "seconds": 15, "aspect": "none"})).unwrap();
+    assert!(r["count"].as_u64().unwrap() <= 4 && r["count"].as_u64().unwrap() >= 2, "{r}");
+    s.undo();
+    for bad in [json!({"count": 0}), json!({"count": 11}), json!({"seconds": 10}), json!({"aspect": 3})] {
+        assert!(s.execute("sequence.makeHighlights", bad.clone()).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn hook_repeats_the_best_part_at_the_start() {
+    let dir = tmp_dir("hl-hook");
+    let p = dir.join("long.mov");
+    // 40 s, quiet but for 28–33 s
+    make_movie_with_audio(&p, DemoScene::Forest, 96, 54, 40 * 24, &tone(40.0, &[(28.0, 33.0)]));
+    let mut s = Session::default();
+    let item = s.execute("file.import", json!({"paths": [p.to_string_lossy()]})).unwrap()["items"][0].as_u64().unwrap();
+    s.execute("file.newSequenceFromClip", json!({"items": [item]})).unwrap();
+    s.execute("sequence.autoChapters", json!({"minSeconds": 1})).unwrap();
+    let chapters0: Vec<Tick> = s.active_sequence().unwrap().markers.iter().map(|m| m.start).collect();
+    let n0 = s.history.undo.len();
+    let r = s.execute("sequence.addHook", json!({"seconds": 5})).unwrap();
+    assert!((r["fromSeconds"].as_f64().unwrap() - 28.0).abs() < 0.6, "{r}");
+    let q = s.active_sequence().unwrap();
+    assert!((q.duration().seconds() - 45.0).abs() < 0.1);
+    q.check().unwrap();
+    // the hook: a copy of 28–33 s, picture and sound, linked to each other
+    let mut v1: Vec<_> = q.video_tracks[0].items.iter().collect();
+    v1.sort_by_key(|i| i.start);
+    assert_eq!(v1[0].start, Tick::ZERO);
+    assert!((v1[0].source_in.seconds() - r["fromSeconds"].as_f64().unwrap()).abs() < 0.05);
+    assert!((v1[1].start.seconds() - 5.0).abs() < 0.05 && v1[1].source_in == Tick::ZERO, "the video follows");
+    let a1 = q.audio_tracks[0].items.iter().find(|i| i.start == Tick::ZERO).unwrap();
+    assert!(a1.link.is_some() && a1.link == v1[0].link && a1.link != v1[1].link);
+    // the first chapter stays at 0:00, the others move with the video
+    let chapters: Vec<Tick> = q.markers.iter().map(|m| m.start).collect();
+    assert_eq!(chapters.first(), Some(&Tick::ZERO));
+    assert_eq!(chapters.len(), chapters0.len());
+    assert_eq!(s.history.undo.len(), n0 + 1);
+    s.undo();
+    assert!((s.active_sequence().unwrap().duration().seconds() - 40.0).abs() < 0.1);
+    for bad in [json!({"seconds": 1}), json!({"seconds": 16}), json!({"seconds": "x"})] {
+        assert!(s.execute("sequence.addHook", bad.clone()).is_err(), "{bad}");
+    }
+    // too short for a hook
+    s.execute("sequence.addHook", json!({"seconds": 12})).unwrap_err();
+}

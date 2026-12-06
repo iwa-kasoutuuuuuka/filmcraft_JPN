@@ -761,8 +761,9 @@ pub fn caption_blocks(words: &[SeqWord], rules: &CaptionRules, rate: FrameRate) 
     out
 }
 
-/// Caption blocks as captions (ids from `ctx`).
-pub fn blocks_to_captions(blocks: &[CaptionBlock], ctx: &mut EditCtx) -> Vec<Caption> {
+/// Caption blocks as captions (ids from `ctx`), each with the timings of its words (from `words`,
+/// the words the blocks were made from) for karaoke captions.
+pub fn blocks_to_captions(blocks: &[CaptionBlock], words: &[SeqWord], ctx: &mut EditCtx) -> Vec<Caption> {
     blocks
         .iter()
         .map(|b| Caption {
@@ -773,6 +774,14 @@ pub fn blocks_to_captions(blocks: &[CaptionBlock], ctx: &mut EditCtx) -> Vec<Cap
             speaker: b.speaker.clone(),
             cue_id: None,
             settings: String::new(),
+            words: words
+                .get(b.words.clone())
+                .unwrap_or_default()
+                .iter()
+                .filter(|w| !w.text.trim().is_empty())
+                .take(filmcraft_project::MAX_CAPTION_WORDS)
+                .map(|w| filmcraft_project::CaptionWord { at: (w.start - b.start).max(Tick::ZERO), text: w.text.trim().to_string() })
+                .collect(),
         })
         .collect()
 }

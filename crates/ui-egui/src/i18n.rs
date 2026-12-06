@@ -350,6 +350,11 @@ fn tr_ja(s: &str) -> &str {
         "Zoom Jump Cuts…" => "ジャンプカットをズーム…",
         "Add Chapters Automatically…" => "チャプターを自動で追加…",
         "Make Highlight Short…" => "見どころショートを作成…",
+        "Make Several Shorts…" => "ショートをまとめて作成…",
+        "Add Opening Hook…" => "冒頭フックを追加…",
+        "Add B-roll Automatically…" => "B ロールを自動で追加…",
+        "Make Thumbnail Candidates…" => "サムネイル候補を作成…",
+        "Caption Colours by Speaker…" => "話者ごとに字幕の色を分ける…",
         "Auto Edit Styles" => "自動編集のスタイル",
         "Capture Times" => "撮影日時",
         "Make Short Video" => "ショート動画を作成",
@@ -1874,6 +1879,40 @@ fn tr_ui_ja(s: &str) -> &str {
         "Zoom Jump Cuts" => "ジャンプカットをズーム",
         "Add Chapters Automatically" => "チャプターを自動で追加",
         "Make Highlight Short" => "見どころショートを作成",
+        "Make Several Shorts" => "ショートをまとめて作成",
+        "Add Opening Hook" => "冒頭フックを追加",
+        "Add B-roll Automatically" => "B ロールを自動で追加",
+        "Make Thumbnail Candidates" => "サムネイル候補を作成",
+        "Caption Colours by Speaker" => "話者ごとに字幕の色を分ける",
+        "Light up the spoken word (karaoke captions)" => "しゃべっている単語を光らせる（カラオケ字幕）",
+        "A colour and side for each speaker" => "話者ごとに色と左右を分ける",
+        "Opening hook (the best moment first)" => "冒頭フック（いちばんの見どころを最初に）",
+        "Hook length:" => "フックの長さ:",
+        "B-roll (folder):" => "B ロール（フォルダー）:",
+        "Make several shorts" => "ショートをまとめて作る",
+        "How many:" => "本数:",
+        "Thumbnail candidates" => "サムネイル候補",
+        "The liveliest parts that do not overlap, each as a new sequence of its own; the original is not changed." => {
+            "重ならない盛り上がり部分を、それぞれ新しいシーケンスにします。元のシーケンスは変更しません。"
+        }
+        "A copy of the liveliest moment goes at the very start, as a teaser; everything else moves later." => {
+            "いちばん盛り上がる場面のコピーを予告として先頭に置きます。それ以外は後ろにずれます。"
+        }
+        "Each clip:" => "1 本の長さ:",
+        "About every:" => "間隔（目安）:",
+        "Where the file name is said" => "ファイル名の言葉が出てくる所に置く",
+        "Cutaway clips go on a free video track above the talk, picture only; the Project panel selection is used when no folder is given." => {
+            "B ロールを、しゃべりの上の空いたビデオトラックに映像だけで置きます。フォルダーを指定しないときは、プロジェクトパネルで選んだクリップを使います。"
+        }
+        "Title colour:" => "タイトルの色:",
+        "The most striking frames that are not near each other, each as a PNG next to the project." => {
+            "互いに離れた、映えるフレームを選び、それぞれプロジェクトの隣に PNG で書き出します。"
+        }
+        "A colour for each speaker" => "話者ごとに色を分ける",
+        "First speaker left, second right" => "1 人目を左、2 人目を右に置く",
+        "For every caption track of the sequence; the speakers come from the transcript." => {
+            "シーケンスのすべての字幕トラックに適用します。話者は文字起こしから取ります。"
+        }
         "Push-in scale:" => "ズームの拡大率:",
         "Every other piece of a run of jump cuts on V1 is pushed in, so the cuts read as a change of framing." => {
             "V1 のジャンプカットで、1 つおきのカットを少し拡大します。カットが画角の切り替えに見えるようになります。"

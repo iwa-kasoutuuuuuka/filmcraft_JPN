@@ -163,6 +163,11 @@ fn screens() -> Vec<(&'static str, String)> {
         "sequence.zoomJumpCuts",
         "sequence.autoChapters",
         "sequence.makeHighlight",
+        "sequence.makeHighlights",
+        "sequence.addHook",
+        "sequence.addBroll",
+        "sequence.makeThumbnails",
+        "captions.styleBySpeaker",
         "clip.censor",
         "tts.synthesize",
     ] {

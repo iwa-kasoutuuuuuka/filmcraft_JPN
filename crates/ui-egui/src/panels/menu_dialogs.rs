@@ -71,6 +71,11 @@ fn meta(command: &str) -> Option<(&'static str, &'static str, &'static str)> {
         "sequence.zoomJumpCuts" => ("Zoom Jump Cuts", "zoomJumpCuts", "Zoom"),
         "sequence.autoChapters" => ("Add Chapters Automatically", "autoChapters", "Add"),
         "sequence.makeHighlight" => ("Make Highlight Short", "makeHighlight", "Create"),
+        "sequence.makeHighlights" => ("Make Several Shorts", "makeHighlights", "Create"),
+        "sequence.addHook" => ("Add Opening Hook", "addHook", "Add"),
+        "sequence.addBroll" => ("Add B-roll Automatically", "addBroll", "Add"),
+        "sequence.makeThumbnails" => ("Make Thumbnail Candidates", "makeThumbnails", "Export"),
+        "captions.styleBySpeaker" => ("Caption Colours by Speaker", "styleBySpeaker", "OK"),
         "clip.censor" => ("Censor Area", "censor", "OK"),
         "sequence.simplify" => ("Simplify Sequence", "simplify", "Simplify"),
         "sequence.transcribe" => ("Transcribe Sequence", "transcribe", "Transcribe"),
@@ -108,6 +113,11 @@ fn dialog_command(id: &str) -> Option<&'static str> {
         "sequence.zoomJumpCuts" => "sequence.zoomJumpCuts",
         "sequence.autoChapters" => "sequence.autoChapters",
         "sequence.makeHighlight" => "sequence.makeHighlight",
+        "sequence.makeHighlights" => "sequence.makeHighlights",
+        "sequence.addHook" => "sequence.addHook",
+        "sequence.addBroll" => "sequence.addBroll",
+        "sequence.makeThumbnails" => "sequence.makeThumbnails",
+        "captions.styleBySpeaker" => "captions.styleBySpeaker",
         "clip.censor" => "clip.censor",
         "sequence.simplify" => "sequence.simplify",
         "sequence.transcribe" => "sequence.transcribe",
@@ -375,7 +385,8 @@ fn defaults(app: &mut FilmcraftApp, cmd: &str, id: &str) -> Result<(Value, Value
             (
                 json!({"mediaText": "", "items": items, "style": "talk", "order": "captured", "removeSilence": true, "transcribe": true, "language": "auto",
                        "captions": true, "transitions": true, "look": true, "music": "", "duck": true, "narration": "", "vertical": "off", "cover": false, "coverTitle": "",
-                       "zoomCuts": true, "chapters": false, "highlight": false, "highlightSeconds": 45.0}),
+                       "zoomCuts": true, "chapters": false, "highlight": false, "highlightSeconds": 45.0, "karaoke": false, "speakerCaptions": true,
+                       "hook": false, "hookSeconds": 5.0, "broll": "", "shorts": false, "shortsCount": 3.0, "thumbnails": false, "thumbnailsCount": 3.0}),
                 json!({"names": names}),
             )
         }
@@ -383,6 +394,11 @@ fn defaults(app: &mut FilmcraftApp, cmd: &str, id: &str) -> Result<(Value, Value
         "sequence.zoomJumpCuts" => (json!({"zoom": 110.0}), Value::Null),
         "sequence.autoChapters" => (json!({"minSeconds": 10.0, "replace": true}), Value::Null),
         "sequence.makeHighlight" => (json!({"seconds": 45.0, "aspect": "9:16", "captions": true}), Value::Null),
+        "sequence.makeHighlights" => (json!({"count": 3.0, "seconds": 45.0, "aspect": "9:16", "captions": true}), Value::Null),
+        "sequence.addHook" => (json!({"seconds": 5.0}), Value::Null),
+        "sequence.addBroll" => (json!({"folder": "", "seconds": 3.0, "every": 15.0, "match": true}), Value::Null),
+        "sequence.makeThumbnails" => (json!({"count": 3.0, "title": "", "titleColor": "#ffe14d"}), Value::Null),
+        "captions.styleBySpeaker" => (json!({"colors": true, "sides": true}), Value::Null),
         "clip.censor" => (json!({"style": "mosaic", "shape": "ellipse", "strength": 50.0, "track": "none"}), Value::Null),
         "sequence.simplify" => {
             let name = s.state.active_sequence.and_then(|q| s.project.item(q)).map(|i| format!("{} (Simplified)", i.name)).unwrap_or_default();
@@ -849,9 +865,25 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                     let langs = pairs(&["auto", "ja", "zh", "en", "ko", "es", "fr", "de"]);
                     combo(ui, &mut elems, "autoEdit.language", "Language:", &mut p["language"], &langs);
                     check(ui, &mut elems, pre, p, "captions", "Add captions");
+                    if p["captions"] == true {
+                        check(ui, &mut elems, pre, p, "karaoke", "Light up the spoken word (karaoke captions)");
+                        check(ui, &mut elems, pre, p, "speakerCaptions", "A colour and side for each speaker");
+                    }
                     check(ui, &mut elems, pre, p, "transitions", "Transitions between clips");
                     check(ui, &mut elems, pre, p, "look", "Colour look of the style");
                     check(ui, &mut elems, pre, p, "zoomCuts", "Push in on jump cuts (talk styles)");
+                    check(ui, &mut elems, pre, p, "hook", "Opening hook (the best moment first)");
+                    if p["hook"] == true {
+                        number(ui, &mut elems, pre, p, "hookSeconds", "Hook length:", 2.0..=15.0, " s");
+                    }
+                    ui.horizontal(|ui| {
+                        text(ui, &mut elems, pre, p, "broll", "B-roll (folder):", 220.0);
+                        let r = ui.button(crate::i18n::tr_ui("Browse…"));
+                        push(&mut elems, "autoEdit.broll.browse", &r, "Browse");
+                        if r.clicked() {
+                            browse = Some("broll".into());
+                        }
+                    });
                     ui.separator();
                     ui.horizontal(|ui| {
                         text(ui, &mut elems, pre, p, "music", "Background music (file or folder):", 220.0);
@@ -869,8 +901,16 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                     if p["highlight"] == true {
                         number(ui, &mut elems, pre, p, "highlightSeconds", "Highlight length:", 15.0..=180.0, " s");
                     }
+                    check(ui, &mut elems, pre, p, "shorts", "Make several shorts");
+                    if p["shorts"] == true {
+                        number(ui, &mut elems, pre, p, "shortsCount", "How many:", 1.0..=10.0, "");
+                    }
                     check(ui, &mut elems, pre, p, "cover", "Make a cover image");
-                    if p["cover"] == true {
+                    check(ui, &mut elems, pre, p, "thumbnails", "Thumbnail candidates");
+                    if p["thumbnails"] == true {
+                        number(ui, &mut elems, pre, p, "thumbnailsCount", "How many:", 1.0..=6.0, "");
+                    }
+                    if p["cover"] == true || p["thumbnails"] == true {
                         text(ui, &mut elems, pre, p, "coverTitle", "Cover title:", 260.0);
                     }
                     ui.label(
@@ -894,6 +934,42 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                     radios(ui, &mut elems, pre, p, "aspect", "Shape:", &[("9:16", "Vertical 9:16"), ("1:1", "Square 1:1"), ("4:5", "Vertical 4:5"), ("none", "As the sequence")]);
                     check(ui, &mut elems, pre, p, "captions", "Add captions");
                     ui.label(RichText::new(crate::i18n::tr_ui("The liveliest part of the sequence (loud, talkative, moving) as a new sequence; the original is not changed.")).weak());
+                }
+                "sequence.makeHighlights" => {
+                    number(ui, &mut elems, pre, p, "count", "How many:", 1.0..=10.0, "");
+                    number(ui, &mut elems, pre, p, "seconds", "Length:", 15.0..=180.0, " s");
+                    radios(ui, &mut elems, pre, p, "aspect", "Shape:", &[("9:16", "Vertical 9:16"), ("1:1", "Square 1:1"), ("4:5", "Vertical 4:5"), ("none", "As the sequence")]);
+                    check(ui, &mut elems, pre, p, "captions", "Add captions");
+                    ui.label(RichText::new(crate::i18n::tr_ui("The liveliest parts that do not overlap, each as a new sequence of its own; the original is not changed.")).weak());
+                }
+                "sequence.addHook" => {
+                    number(ui, &mut elems, pre, p, "seconds", "Length:", 2.0..=15.0, " s");
+                    ui.label(RichText::new(crate::i18n::tr_ui("A copy of the liveliest moment goes at the very start, as a teaser; everything else moves later.")).weak());
+                }
+                "sequence.addBroll" => {
+                    ui.horizontal(|ui| {
+                        text(ui, &mut elems, pre, p, "folder", "B-roll (folder):", 220.0);
+                        let r = ui.button(crate::i18n::tr_ui("Browse…"));
+                        push(&mut elems, "addBroll.folder.browse", &r, "Browse");
+                        if r.clicked() {
+                            browse = Some("folder".into());
+                        }
+                    });
+                    number(ui, &mut elems, pre, p, "seconds", "Each clip:", 1.0..=20.0, " s");
+                    number(ui, &mut elems, pre, p, "every", "About every:", 4.0..=120.0, " s");
+                    check(ui, &mut elems, pre, p, "match", "Where the file name is said");
+                    ui.label(RichText::new(crate::i18n::tr_ui("Cutaway clips go on a free video track above the talk, picture only; the Project panel selection is used when no folder is given.")).weak());
+                }
+                "sequence.makeThumbnails" => {
+                    number(ui, &mut elems, pre, p, "count", "How many:", 1.0..=6.0, "");
+                    text(ui, &mut elems, pre, p, "title", "Title:", 260.0);
+                    text(ui, &mut elems, pre, p, "titleColor", "Title colour:", 100.0);
+                    ui.label(RichText::new(crate::i18n::tr_ui("The most striking frames that are not near each other, each as a PNG next to the project.")).weak());
+                }
+                "captions.styleBySpeaker" => {
+                    check(ui, &mut elems, pre, p, "colors", "A colour for each speaker");
+                    check(ui, &mut elems, pre, p, "sides", "First speaker left, second right");
+                    ui.label(RichText::new(crate::i18n::tr_ui("For every caption track of the sequence; the speakers come from the transcript.")).weak());
                 }
                 "sequence.makeCover" => {
                     text(ui, &mut elems, pre, p, "title", "Title:", 260.0);
@@ -1128,6 +1204,40 @@ fn run(app: &mut FilmcraftApp, d: &ClipDialogDraft) -> Result<Option<String>, St
             );
             Ok(None)
         }
+        "sequence.makeHighlights" => {
+            let q = json!({"count": p["count"].as_f64().unwrap_or(3.0).round().clamp(1.0, 10.0), "seconds": p["seconds"].as_f64().unwrap_or(45.0).clamp(15.0, 180.0),
+                           "aspect": p["aspect"].clone(), "captions": p["captions"].clone()});
+            let r = s.execute("sequence.makeHighlights", q).map_err(|e| e.to_string())?;
+            app.ui.status = crate::tf!("Made {} shorts", "ショートを {} 本作りました", r["count"].as_u64().unwrap_or(0));
+            Ok(None)
+        }
+        "sequence.addHook" => {
+            let r = s.execute("sequence.addHook", json!({"seconds": p["seconds"].as_f64().unwrap_or(5.0).clamp(2.0, 15.0)})).map_err(|e| e.to_string())?;
+            app.ui.status = crate::tf!(
+                "Hook: {:.1} s from {:.0} s",
+                "冒頭フック: {:.0} 秒からの {:.1} 秒",
+                r["seconds"].as_f64().unwrap_or(0.0),
+                r["fromSeconds"].as_f64().unwrap_or(0.0)
+            );
+            Ok(None)
+        }
+        "sequence.addBroll" => {
+            let r = s.execute("sequence.addBroll", broll_params(p, &s.state.project_selection)).map_err(|e| e.to_string())?;
+            app.ui.status = crate::tf!("Placed {} B-roll clips", "B ロールを {} 本置きました", r["placed"].as_u64().unwrap_or(0));
+            Ok(None)
+        }
+        "sequence.makeThumbnails" => {
+            let mut q = json!({"count": p["count"].as_f64().unwrap_or(3.0).round().clamp(1.0, 6.0)});
+            if let Some(t) = p["title"].as_str().filter(|t| !t.trim().is_empty()) {
+                q["title"] = json!(t);
+            }
+            if let Some(c) = p["titleColor"].as_str().map(str::trim).filter(|c| !c.is_empty()) {
+                q["titleColor"] = json!(c);
+            }
+            let r = s.execute("sequence.makeThumbnails", q).map_err(|e| e.to_string())?;
+            app.ui.status = crate::tf!("Exported {} thumbnail candidates", "サムネイル候補を {} 枚書き出しました", r["count"].as_u64().unwrap_or(0));
+            Ok(None)
+        }
         "sequence.makeCover" => {
             let mut q = json!({"candidates": p["candidates"].as_f64().unwrap_or(12.0).round().clamp(1.0, 48.0) as u64});
             if let Some(t) = p["title"].as_str().filter(|t| !t.trim().is_empty()) {
@@ -1238,7 +1348,7 @@ pub fn auto_edit_params(p: &Value) -> Value {
     if p["items"].as_array().is_some_and(|a| !a.is_empty()) {
         q["items"] = p["items"].clone();
     }
-    for k in ["style", "order", "removeSilence", "transcribe", "captions", "transitions", "look", "duck", "cover", "chapters"] {
+    for k in ["style", "order", "removeSilence", "transcribe", "captions", "transitions", "look", "duck", "cover", "chapters", "speakerCaptions"] {
         if !p[k].is_null() {
             q[k] = p[k].clone();
         }
@@ -1258,9 +1368,37 @@ pub fn auto_edit_params(p: &Value) -> Value {
     if p["highlight"] == true {
         q["highlight"] = json!(p["highlightSeconds"].as_f64().unwrap_or(45.0).round().clamp(15.0, 180.0));
     }
+    // unticked: the style decides (gaming, variety and unboxing light up the words)
+    if p["karaoke"] == true {
+        q["karaoke"] = json!(true);
+    }
+    if p["hook"] == true {
+        q["hook"] = json!(p["hookSeconds"].as_f64().unwrap_or(5.0).clamp(2.0, 15.0));
+    }
+    if let Some(b) = p["broll"].as_str().map(str::trim).filter(|b| !b.is_empty()) {
+        q["broll"] = json!(b.trim_matches('"'));
+    }
+    if p["shorts"] == true {
+        q["shorts"] = json!(p["shortsCount"].as_f64().unwrap_or(3.0).round().clamp(1.0, 10.0));
+    }
+    if p["thumbnails"] == true {
+        q["thumbnails"] = json!(p["thumbnailsCount"].as_f64().unwrap_or(3.0).round().clamp(1.0, 6.0));
+    }
     q["vertical"] = match p["vertical"].as_str() {
         Some(a @ ("9:16" | "1:1" | "4:5")) => json!(a),
         _ => json!(false),
     };
+    q
+}
+
+/// The Add B-roll dialog's fields as `sequence.addBroll` parameters: the folder when one is given,
+/// else the media items selected in the Project panel.
+pub fn broll_params(p: &Value, selection: &[filmcraft_project::ItemId]) -> Value {
+    let mut q = json!({"seconds": p["seconds"].as_f64().unwrap_or(3.0).clamp(1.0, 20.0), "every": p["every"].as_f64().unwrap_or(15.0).clamp(4.0, 120.0),
+                       "match": p["match"] != false});
+    match p["folder"].as_str().map(|f| f.trim().trim_matches('"')).filter(|f| !f.is_empty()) {
+        Some(f) => q["folder"] = json!(f),
+        None => q["items"] = json!(selection.iter().map(|i| i.0).collect::<Vec<_>>()),
+    }
     q
 }

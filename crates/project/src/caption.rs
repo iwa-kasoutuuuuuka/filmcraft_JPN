@@ -97,6 +97,14 @@ pub struct CaptionStyle {
     /// take [`SPEAKER_COLORS`] in order of first appearance (captions without a speaker keep
     /// `color`).
     pub speaker_colors: bool,
+    /// Put each speaker's captions on their own side: the first speaker of the track on the left,
+    /// the second on the right, the others centred (only on a track with two or more speakers).
+    pub speaker_sides: bool,
+    /// Karaoke captions: the word being spoken is drawn in `highlight_color` (captions that carry
+    /// [`Caption::words`], such as those made from a transcript).
+    pub karaoke: bool,
+    /// Colour of the spoken word in karaoke captions, sRGB + alpha.
+    pub highlight_color: [u8; 4],
 }
 
 /// Text colours of the second, third… speaker of a caption track ([`CaptionStyle::speaker_colors`]):
@@ -117,6 +125,19 @@ impl CaptionStyle {
             Some(i) => SPEAKER_COLORS.get((i - 1) % SPEAKER_COLORS.len()).copied().unwrap_or(self.color),
         }
     }
+
+    /// The alignment of `speaker`'s captions when [`CaptionStyle::speaker_sides`] is on (`None`:
+    /// the style's own alignment).
+    pub fn speaker_align(&self, speakers: &[&str], speaker: Option<&str>) -> Option<CaptionAlign> {
+        if !self.speaker_sides || speakers.len() < 2 {
+            return None;
+        }
+        match speaker.and_then(|s| speakers.iter().position(|x| *x == s)) {
+            Some(0) => Some(CaptionAlign::Left),
+            Some(1) => Some(CaptionAlign::Right),
+            _ => Some(CaptionAlign::Center),
+        }
+    }
 }
 
 impl Default for CaptionStyle {
@@ -134,6 +155,9 @@ impl Default for CaptionStyle {
             outline: 0.0,
             outline_color: [0, 0, 0, 255],
             speaker_colors: false,
+            speaker_sides: false,
+            karaoke: false,
+            highlight_color: [255, 214, 0, 255],
         }
     }
 }
@@ -156,9 +180,34 @@ pub struct Caption {
     /// WebVTT cue settings (`line:90% align:start`…), kept verbatim.
     #[serde(default)]
     pub settings: String,
+    /// When each word is spoken (karaoke captions), in the order the words appear in `text`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<CaptionWord>,
 }
 
+/// A word of a caption and when it is spoken.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CaptionWord {
+    /// Time from the caption's start.
+    pub at: Tick,
+    /// The word as it appears in the caption text.
+    pub text: String,
+}
+
+/// Most words a caption keeps timings for.
+pub const MAX_CAPTION_WORDS: usize = 512;
+
 impl Caption {
+    /// The index into [`Caption::words`] of the word being spoken at timeline time `t`: the last
+    /// one that has started (`None` before the first, or without word timings).
+    pub fn active_word(&self, t: Tick) -> Option<usize> {
+        let rel = t.0.checked_sub(self.start.0)?;
+        if rel < 0 {
+            return None;
+        }
+        self.words.iter().rposition(|w| w.at.0 <= rel)
+    }
+
     pub fn end(&self) -> Tick {
         self.start + self.duration
     }
@@ -338,6 +387,7 @@ mod tests {
                 speaker: None,
                 cue_id: None,
                 settings: String::new(),
+                words: Vec::new(),
             });
         }
         assert_eq!(t.caption_at(Tick(120)).unwrap().text, "c1");

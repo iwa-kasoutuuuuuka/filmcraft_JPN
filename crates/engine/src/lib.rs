@@ -27,6 +27,7 @@ pub mod creator;
 pub mod demo;
 pub mod essential_sound;
 pub mod export_tools;
+pub mod finishing;
 pub mod graphic_templates;
 pub mod graphics;
 pub mod highlights;
@@ -1074,6 +1075,8 @@ mod essential_sound_tests;
 mod export_tests;
 #[cfg(test)]
 mod file_tests;
+#[cfg(test)]
+mod finishing_tests;
 #[cfg(test)]
 mod highlights_tests;
 #[cfg(test)]

@@ -401,6 +401,13 @@ fn auto_edit_dialog() {
         "autoEdit.zoomCuts",
         "autoEdit.chapters",
         "autoEdit.highlight",
+        "autoEdit.hook",
+        "autoEdit.broll",
+        "autoEdit.broll.browse",
+        "autoEdit.shorts",
+        "autoEdit.thumbnails",
+        "autoEdit.karaoke",
+        "autoEdit.speakerCaptions",
         "autoEdit.ok",
         "autoEdit.cancel",
     ] {
@@ -450,6 +457,25 @@ fn auto_edit_dialog_params() {
     let q =
         filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({"zoomCuts": false, "chapters": true, "highlight": true, "highlightSeconds": 500.0}));
     assert_eq!((q["zoomCuts"].clone(), q["chapters"].clone(), q["highlight"].clone()), (json!(false), json!(true), json!(180.0)));
+    // unticked karaoke is the style's choice; the counts and lengths are clamped; the B-roll folder is passed on
+    assert!(q.get("karaoke").is_none() && q.get("hook").is_none() && q.get("shorts").is_none() && q.get("broll").is_none(), "{q}");
+    let q = filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({
+        "karaoke": true, "speakerCaptions": false, "hook": true, "hookSeconds": 99.0, "broll": " \"D:/b roll\" ", "shorts": true, "shortsCount": 0.0,
+        "thumbnails": true, "thumbnailsCount": 4.0
+    }));
+    assert_eq!(
+        (q["karaoke"].clone(), q["speakerCaptions"].clone(), q["hook"].clone(), q["broll"].clone(), q["shorts"].clone(), q["thumbnails"].clone()),
+        (json!(true), json!(false), json!(15.0), json!("D:/b roll"), json!(1.0), json!(4.0))
+    );
+    // Add B-roll: the folder, else the Project panel selection
+    let b = filmcraft_ui_egui::panels::menu_dialogs::broll_params(
+        &json!({"folder": "", "seconds": 0.0, "every": 15.0, "match": false}),
+        &[filmcraft_project::ItemId(7)],
+    );
+    assert_eq!((b["items"].clone(), b["seconds"].clone(), b["match"].clone()), (json!([7]), json!(1.0), json!(false)));
+    let b = filmcraft_ui_egui::panels::menu_dialogs::broll_params(&json!({"folder": "E:/clips"}), &[]);
+    assert_eq!(b["folder"], "E:/clips");
+    assert!(b.get("items").is_none());
 }
 
 /// Sequence ▸ Zoom Jump Cuts…, Markers ▸ Add Chapters Automatically…, Sequence ▸ Make Highlight
@@ -466,6 +492,10 @@ fn finishing_touch_dialogs() {
         ("sequence.zoomJumpCuts", "zoomJumpCuts", vec!["zoom"]),
         ("sequence.autoChapters", "autoChapters", vec!["minSeconds", "replace"]),
         ("sequence.makeHighlight", "makeHighlight", vec!["seconds", "aspect.9:16", "aspect.none", "captions"]),
+        ("sequence.makeHighlights", "makeHighlights", vec!["count", "seconds", "aspect.9:16", "captions"]),
+        ("sequence.addHook", "addHook", vec!["seconds"]),
+        ("sequence.addBroll", "addBroll", vec!["folder", "folder.browse", "seconds", "every", "match"]),
+        ("sequence.makeThumbnails", "makeThumbnails", vec!["count", "title", "titleColor"]),
     ] {
         assert_eq!(d.menu(cmd)["dialog"], pre);
         for id in ids.iter().map(|i| format!("{pre}.{i}")).chain([format!("{pre}.ok"), format!("{pre}.cancel")]) {
@@ -481,4 +511,28 @@ fn finishing_touch_dialogs() {
     assert!(!d.dialog_open(), "{:?}", d.app().ui.status);
     assert_eq!(d.app().session.history.undo.len(), undo0 + 1);
     assert!(d.app().session.active_sequence().unwrap().markers.iter().any(|m| m.kind == filmcraft_project::MarkerKind::Chapter));
+
+    // the opening hook from its dialog: the sequence grows by the hook, one undo step
+    let dur0 = d.app().session.active_sequence().unwrap().duration();
+    let undo0 = d.app().session.history.undo.len();
+    d.menu("sequence.addHook");
+    d.ok("ui.set", json!({"menuDialog": {"seconds": 2.0}}));
+    d.click("addHook.ok");
+    assert!(!d.dialog_open(), "{:?}", d.app().ui.status);
+    let grown = d.app().session.active_sequence().unwrap().duration() - dur0;
+    assert!((grown.seconds() - 2.0).abs() < 0.1, "{}", grown.seconds());
+    assert_eq!(d.app().session.history.undo.len(), undo0 + 1);
+
+    // Caption Colours by Speaker is there once the sequence has captions
+    d.app().session.execute("captions.newTrack", json!({})).unwrap();
+    let found = d.ok("ui.menu.list", json!({}));
+    assert!(found.as_array().unwrap().iter().any(|m| m["id"] == "captions.styleBySpeaker"));
+    assert_eq!(d.menu("captions.styleBySpeaker")["dialog"], "styleBySpeaker");
+    for id in ["styleBySpeaker.colors", "styleBySpeaker.sides", "styleBySpeaker.ok"] {
+        assert!(d.has(id), "{id}");
+    }
+    d.click("styleBySpeaker.ok");
+    assert!(!d.dialog_open(), "{:?}", d.app().ui.status);
+    let st = &d.app().session.active_sequence().unwrap().caption_tracks[0].style;
+    assert!(st.speaker_colors && st.speaker_sides);
 }

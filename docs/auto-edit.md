@@ -20,8 +20,14 @@ Engine: `crates/engine/src/auto_edit.rs`. Dialog: `crates/ui-egui/src/panels/men
 | `sequence.zoomJumpCuts` | Sequence ▸ Zoom Jump Cuts… | every other piece of a jump-cut run pushed in (`zoom`, default 110 %) |
 | `sequence.autoChapters` | Markers ▸ Add Chapters Automatically… | chapter markers where the footage changes, with the YouTube chapter list |
 | `sequence.makeHighlight` | Sequence ▸ Make Highlight Short… | the liveliest `seconds` (15–180) as a sequence of its own, vertical by default |
+| `sequence.makeHighlights` | Sequence ▸ Make Several Shorts… | the `count` (1–10) liveliest parts that do not overlap, each a sequence (and short) of its own, numbered in video order |
+| `sequence.addHook` | Sequence ▸ Add Opening Hook… | a copy of the liveliest `seconds` (2–15, not from the first tenth) at the very start; everything else moves later |
+| `sequence.addBroll` | Sequence ▸ Add B-roll Automatically… | cutaways (`items`, `media` or a `folder`) on a free video track: where the file name is said, the rest about `every` seconds |
+| `sequence.makeThumbnails` | Sequence ▸ Make Thumbnail Candidates… | the `count` (1–6) most striking frames that are not near each other, as PNGs with an optional big `title` |
+| `captions.styleBySpeaker` | Sequence ▸ Transcript ▸ Caption Colours by Speaker… | each speaker's captions in their own colour (`colors`) and, with two speakers, left and right (`sides`) |
 
-`crates/engine/src/highlights.rs` holds the last three.
+`crates/engine/src/highlights.rs` holds the jump-cut zoom, chapters, highlights and the hook;
+`crates/engine/src/finishing.rs` the B-roll, thumbnails and captions by speaker.
 
 ## Pipeline
 
@@ -39,13 +45,26 @@ that cannot run is listed in `skipped` while the rest still happens.
    `sequence.removeSilence` with the style's values: jump cuts on frame boundaries. Clips without
    sound (footage shot muted, stills, titles) are picture, not pauses, and stay whole.
 4. **Captions** (`captions`) — from the words that are left (`transcript.createCaptions`), styled
-   for the style (size scales with the frame).
+   for the style (size scales with the frame). **Karaoke** (`karaoke`; on for the gaming, variety
+   and unboxing styles): each caption keeps when its words are spoken, and the word being spoken
+   is drawn in the highlight colour (`captions.setStyle {karaoke, highlightColor}`). With two or
+   more speakers in the transcript (`speakerCaptions`, default on), each speaker's captions get
+   their own colour and the first two their own side (`captions.styleBySpeaker`).
 5. **Transitions** (`transitions`) — the style's transition only where one source clip meets the
    next, never on the jump cuts inside a clip.
    **Jump-cut zoom** (`zoomCuts`: `true`, `false` or a scale in %) — the talk (110 %), gaming
    (115 %), variety (120 %) and unboxing (108 %) styles push every other piece of a run of jump
    cuts in, towards a point a little above the centre, so the cut reads as a change of framing.
    Animated scales are left alone; travel and cooking keep the framing.
+   **Opening hook** (`hook`: `true` for 5 s, or 2–15 seconds) — `sequence.addHook`: the liveliest
+   stretch after the first tenth, its ends on cuts, is copied (picture, sound, captions) to the very
+   start and everything else moves later; a chapter marker at 0:00 stays there.
+   **B-roll** (`broll`: a folder, a file or a list of files) — `sequence.addBroll`: cutaways of
+   3 s from the middle of each clip, picture only, on the lowest empty video track above V1 (a new
+   one when needed). A clip whose file name has a word that is said in the transcript goes where it
+   is first said (`sunset.mov` at "sunset", `東京タワー.mov` at "東京 / タワー"); camera prefixes
+   and numbers in names (`DJI_0042`, `IMG_`) are ignored. The others fill free places about every
+   15 s, never in the first 2 s or the last second.
 6. **Look** (`look`: `true`, `false` or a Lumetri preset name) — the style's Lumetri preset on every
    video clip.
 7. **Music** (`music`: a file or a folder; `musicLufs`, `duck`, `beatSync`) — from a folder, the first
@@ -64,12 +83,19 @@ that cannot run is listed in `skipped` while the rest still happens.
    stretch, its ends moved to the nearest cut, becomes a copy of the edit with the rest
    ripple-deleted, then a vertical short of it (the `vertical` shape, else 9:16). `highlight` in the
    result names it; the full edit is open again afterwards.
+   **Several shorts** (`shorts`: `true` for 3, or 1–10) — `sequence.makeHighlights`: the same
+   scoring, the best windows that do not overlap (of the `highlight` length, else 45 s), each a
+   short of its own; `shorts` in the result lists them.
 9. **Short video** (`vertical`: `"9:16"`, `"1:1"`, `"4:5"`) — `sequence.makeShort` without removing
    silence again: a nested, subject-following vertical version with its own captions. It is the
    open sequence afterwards (`output` in the result).
 10. **Cover** (`cover`: `true` or a PNG path; `coverTitle`) — `sequence.makeCover` on the open
     sequence. With `true` the PNG goes beside the project (`project`), else beside the first clip,
     named after the sequence (`… cover.png`).
+11. **Thumbnail candidates** (`thumbnails`: `true` for 3, or 1–6) — `sequence.makeThumbnails`:
+    24 frames over the middle 90 % are scored like the cover; the best that are at least
+    1 / (3 × `count`) of the length apart are exported as `… thumbnail 1.png`, `… 2.png`… in the cover's
+    folder, with `coverTitle` in big yellow outlined letters (`titleColor`).
 
 `project: "path.fcproj"` saves the project afterwards.
 
@@ -91,8 +117,8 @@ that cannot run is listed in `skipped` while the rest still happens.
 `sequence.makeCover {path?, time?|seconds?, title?, titleSize=120, candidates=12}` looks at
 `candidates` frames spread over the middle 80 % of the sequence and keeps the one with the most
 contrast, colour and detail (dark, washed-out and flat frames score low). With `title`, a bold
-white outlined text graphic is put over the frame only for the picture; the sequence is left as it
-was.
+outlined text graphic (white, or `titleColor`) is put over the frame only for the picture; the
+sequence is left as it was.
 
 ## Driving it from an agent
 
@@ -116,6 +142,11 @@ desktop app and fine-tune it.
 
 - The pipeline runs synchronously; transcription of long footage takes a while.
 - Shooting order needs a date in the file or a meaningful file date; copies that lost both sort by name.
-- Captions need a transcript (a local Whisper model, or `transcript.set` from an agent).
+- Captions need a transcript (a local Whisper model, or `transcript.set` from an agent); karaoke
+  needs word timings, so captions imported from SRT/VTT files or typed by hand are not lit, and a
+  caption whose text is edited afterwards stops lighting up rather than lighting the wrong word.
+- Highlights, shorts and the hook are picked from loudness, talk and picture change, not from what
+  is being said; check them, and move the in and out points if the moment is elsewhere.
+- B-roll matching is by file name only; nothing looks at what is in the pictures.
 - Narration needs a running TTS engine (see [text-to-speech.md](text-to-speech.md)).
 - The styles are this project's own settings, not copies of any other product's presets.

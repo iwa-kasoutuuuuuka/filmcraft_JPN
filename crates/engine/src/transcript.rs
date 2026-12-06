@@ -534,13 +534,18 @@ pub(crate) fn captions_from_words(s: &mut Session, words: &[SeqWord], p: &Value)
     let blocks = tx::caption_blocks(words, &rules, s.sequence_rate());
     let format = str_p(p, "format").and_then(CaptionFormat::from_name).unwrap_or_default();
     let name = str_p(p, "name").unwrap_or("Transcript").to_string();
+    let karaoke = match p.get("karaoke") {
+        None | Some(Value::Null) => false,
+        Some(v) => v.as_bool().ok_or_else(|| bad("transcript.createCaptions", "`karaoke` must be true or false"))?,
+    };
     let n = blocks.len();
     let font = s.default_text_font();
     let tid = s.edit_sequence("Create Captions", |q, ctx, st| {
         let tid = TrackId(ctx.alloc());
         let mut t = CaptionTrack::new(tid, name, format);
         t.style.font = font;
-        t.captions = tx::blocks_to_captions(&blocks, ctx);
+        t.captions = tx::blocks_to_captions(&blocks, words, ctx);
+        t.style.karaoke = karaoke;
         q.caption_tracks.insert(0, t);
         st.caption_selection.clear();
         Ok(tid)
@@ -658,7 +663,7 @@ pub fn commands() -> Vec<CommandSpec> {
             "transcript.createCaptions",
             "Create Captions from Transcript…",
             &["Sequence", "Transcript"],
-            r#"{"maxChars":n?,"lines":1|2?,"minSeconds":f?,"maxSeconds":f?,"gapFrames":n?,"format":str?,"name":str?}"#,
+            r#"{"maxChars":n?,"lines":1|2?,"minSeconds":f?,"maxSeconds":f?,"gapFrames":n?,"format":str?,"name":str?,"karaoke":bool=false}"#,
             has_transcript,
             create_captions,
             true,
