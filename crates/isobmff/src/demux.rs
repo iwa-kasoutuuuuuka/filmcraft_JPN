@@ -191,6 +191,9 @@ pub struct Mp4File {
     pub timescale: u32,
     /// Movie duration in the movie timescale (`mvhd`; for fragmented files, the longest track).
     pub duration: u64,
+    /// When the movie was made (`mvhd` creation time): seconds since 1904-01-01 00:00 UTC, as the
+    /// camera's clock had it; 0 when the file does not say.
+    pub creation_time: u64,
     pub tracks: Vec<Track>,
     pub metadata: Metadata,
     /// File uses movie fragments (`mvex` present).
@@ -270,6 +273,7 @@ pub fn open<S: ByteSource>(src: S) -> Result<Mp4File> {
         is_quicktime: true,
         timescale: 0,
         duration: 0,
+        creation_time: 0,
         tracks: Vec::new(),
         metadata: Metadata::default(),
         fragmented: false,
@@ -295,11 +299,13 @@ pub fn open<S: ByteSource>(src: S) -> Result<Mp4File> {
                 let mut c = Cur::new(b.payload, "mvhd");
                 let (v, _) = c.full_header()?;
                 if v == 1 {
-                    c.skip(16)?;
+                    file.creation_time = c.u64()?;
+                    c.skip(8)?;
                     file.timescale = c.u32()?;
                     file.duration = c.u64()?;
                 } else {
-                    c.skip(8)?;
+                    file.creation_time = c.u32()? as u64;
+                    c.skip(4)?;
                     file.timescale = c.u32()?;
                     file.duration = c.u32()? as u64;
                 }
@@ -927,6 +933,33 @@ mod tests {
         b.extend_from_slice(&(u64::MAX - 4).to_be_bytes());
         b.extend_from_slice(&[0; 8]);
         assert!(std::panic::catch_unwind(|| open(&b[..]).is_err()).unwrap_or(false));
+    }
+
+    /// The `mvhd` creation time (version 0: 32-bit, version 1: 64-bit) is kept for capture-date
+    /// sorting; the timescale and duration after it are still read right.
+    #[test]
+    fn mvhd_creation_time() {
+        for v in [0u8, 1] {
+            let mut b = crate::bytes::BoxBuf::new();
+            let moov = b.start(b"moov");
+            full(&mut b, b"mvhd", v, |b| {
+                if v == 1 {
+                    b.u64(3_800_000_000);
+                    b.u64(0);
+                    b.u32(600);
+                    b.u64(1200);
+                } else {
+                    b.u32(3_800_000_000);
+                    b.u32(0);
+                    b.u32(600);
+                    b.u32(1200);
+                }
+                b.zeros(80);
+            });
+            b.end(moov);
+            let f = open(b.buf.clone()).unwrap();
+            assert_eq!((f.creation_time, f.timescale, f.duration), (3_800_000_000, 600, 1200), "v{v}");
+        }
     }
 
     #[test]

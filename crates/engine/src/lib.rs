@@ -14,6 +14,7 @@ pub mod aaf_omf;
 pub mod agent_project;
 pub mod anime;
 pub mod audio_plugins;
+pub mod auto_edit;
 pub mod autosave;
 pub mod autoswitch;
 pub mod captions;
@@ -1050,6 +1051,8 @@ mod anime_tests;
 mod audio_effects_tests;
 #[cfg(test)]
 mod audio_plugins_tests;
+#[cfg(test)]
+mod auto_edit_tests;
 #[cfg(test)]
 mod autosave_tests;
 #[cfg(test)]

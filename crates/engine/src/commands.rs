@@ -2436,6 +2436,7 @@ fn build() -> Vec<CommandSpec> {
     v.extend(crate::text_style::commands());
     v.extend(crate::vertical::commands());
     v.extend(crate::creator::commands());
+    v.extend(crate::auto_edit::commands());
     v.extend(crate::panels::commands());
     v.extend(crate::scopes::commands());
     v.extend(crate::remix::commands());
