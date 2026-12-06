@@ -158,3 +158,19 @@ fn find_silences_on_envelopes() {
     assert!(find_silences(&[0.0; 50], 0, 0.01, Tick::ZERO, Tick(i64::MAX / 4), rate).len() <= 1);
     assert!(find_silences(&[0.0; 50], i64::MAX, f32::INFINITY, Tick(-5), Tick(-5), rate).len() <= 1);
 }
+
+/// A video clip with no audio under it is not a pause.
+#[test]
+fn picture_without_sound_is_kept() {
+    let dir = crate::media_test_util::tmp_dir("silence-mute");
+    let mute = dir.join("mute.mov");
+    crate::media_test_util::make_movie(&mute, filmcraft_media::DemoScene::Forest, 160, 90, 48);
+    let mut s = session(&bursts(3.0, &[(0.0, 1.0)]));
+    let item = s.execute("file.import", json!({"paths": [mute.to_string_lossy()]})).unwrap()["items"][0].as_u64().unwrap();
+    s.execute("timeline.place", json!({"item": item, "videoTrack": "V1", "seconds": 3.0})).unwrap();
+    let d = s.execute("sequence.removeSilence", json!({"action": "detect"})).unwrap();
+    // only the 1–3 s pause of the talk; the 2 s of picture after it stay
+    assert_eq!(d["found"].as_u64(), Some(1), "{d}");
+    let end = Tick(d["ranges"][0]["end"].as_i64().unwrap());
+    assert!(secs(end) <= 3.0 + 1e-9, "{d}");
+}

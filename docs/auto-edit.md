@@ -31,7 +31,8 @@ that cannot run is listed in `skipped` while the rest still happens.
 2. **Transcribe** (`transcribe`, `language`) — `transcript.generate` when a speech model is
    installed and the clips have no transcript yet. Styles that cut tightly also drop filler words.
 3. **Cut pauses** (`removeSilence`, `thresholdDb`, `minSeconds`, `keepSeconds`) —
-   `sequence.removeSilence` with the style's values: jump cuts on frame boundaries.
+   `sequence.removeSilence` with the style's values: jump cuts on frame boundaries. Clips without
+   sound (footage shot muted, stills, titles) are picture, not pauses, and stay whole.
 4. **Captions** (`captions`) — from the words that are left (`transcript.createCaptions`), styled
    for the style (size scales with the frame).
 5. **Transitions** (`transitions`) — the style's transition only where one source clip meets the
@@ -49,7 +50,8 @@ that cannot run is listed in `skipped` while the rest still happens.
    silence again: a nested, subject-following vertical version with its own captions. It is the
    open sequence afterwards (`output` in the result).
 10. **Cover** (`cover`: `true` or a PNG path; `coverTitle`) — `sequence.makeCover` on the open
-    sequence.
+    sequence. With `true` the PNG goes beside the project (`project`), else beside the first clip,
+    named after the sequence (`… cover.png`).
 
 `project: "path.fcproj"` saves the project afterwards.
 
