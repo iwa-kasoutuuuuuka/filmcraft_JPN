@@ -151,3 +151,61 @@ fn always_deinterlace_renders_the_capture_without_combing() {
     let off = comb(&at(&mut s, 7));
     assert!(on < off * 0.3, "deinterlaced comb {on} vs stored {off}");
 }
+
+fn vhs_of(s: &Session, item: ItemId) -> Option<filmcraft_project::VhsRepair> {
+    match s.project.item(item).map(|i| &i.kind) {
+        Some(ItemKind::Media(m)) => m.interpret.vhs,
+        _ => None,
+    }
+}
+
+#[test]
+fn vhs_capture_is_analyzed_and_repaired() {
+    let dir = tmp_dir("vhs-analyze");
+    let path = dir.join("tape.avi");
+    // a 160-wide YUY2 file: chroma delayed 4 pixels, 6 torn bottom lines, full-range capture
+    let damage = degrade::Vhs { chroma_dx: 4.0, head_switch_lines: 6, black: 0.0, white: 1.0, ..degrade::Vhs::CLEAN };
+    let frames = damage.capture(&synth::fields(W, H, 24), FieldOrder::UpperFirst, 9);
+    write_avi(&path, &frames);
+    let mut s = Session::default();
+    let r = s.execute("file.import", json!({"paths": [path.to_string_lossy()]})).unwrap();
+    let item = ItemId(r["items"][0].as_u64().unwrap());
+    let r = s.execute("clip.analyzeVhs", json!({"items": [item.0]})).unwrap();
+    let a = &r["items"][0];
+    assert!((6..=8).contains(&a["headSwitchLines"].as_u64().unwrap()), "{r}");
+    assert!((a["chromaDelay"].as_f64().unwrap() - 4.0).abs() < 0.8, "{r}");
+    let v = vhs_of(&s, item).expect("stored");
+    // the scene has no true black: its darkest grey is taken as black
+    assert!(v.black < 16.0 && v.white > 235.0, "{v:?}");
+    s.execute("edit.undo", json!({})).unwrap();
+    assert_eq!(vhs_of(&s, item), None);
+
+    // set by hand; the values given change, the rest stay
+    s.execute("clip.vhsRepair", json!({"items": [item.0], "headSwitchLines": 8, "headSwitchFill": "extend"})).unwrap();
+    s.execute("clip.vhsRepair", json!({"items": [item.0], "chromaDelay": 4})).unwrap();
+    let v = vhs_of(&s, item).unwrap();
+    assert_eq!((v.head_switch_lines, v.head_switch_fill.id(), v.chroma_delay, v.black, v.white), (8, "extend", 4.0, 16.0, 235.0));
+    for bad in [
+        json!({"headSwitchLines": 1000}),
+        json!({"chromaDelay": "x"}),
+        json!({"chromaDelay": 1e9}),
+        json!({"headSwitchFill": "blue"}),
+        json!({}),
+        json!({"black": 120, "white": 130}),
+    ] {
+        let mut p = bad.clone();
+        p["items"] = json!([item.0]);
+        assert!(s.execute("clip.vhsRepair", p).is_err(), "{bad}");
+    }
+
+    // rendering: the bottom lines are the repeated clean line, not the torn ones
+    s.execute("file.newSequence", json!({"name": "s", "fromItem": item.0})).unwrap();
+    s.execute("playhead.set", json!({"frame": 3})).unwrap();
+    let on = s.render_program(1.0).unwrap();
+    let row = |img: &filmcraft_render::Image, y: usize| img.px[y * img.w * 4..(y + 1) * img.w * 4].to_vec();
+    assert_eq!(row(&on, H - 1), row(&on, H - 9 - ((H - 1 - (H - 9)) % 2)), "the last line repeats the last clean line of its field");
+    s.execute("clip.vhsRepair", json!({"items": [item.0], "off": true})).unwrap();
+    assert_eq!(vhs_of(&s, item), None);
+    let off = s.render_program(1.0).unwrap();
+    assert_ne!(row(&off, H - 1), row(&on, H - 1));
+}

@@ -1,5 +1,10 @@
-//! Interlaced footage: Field Options (Always Deinterlace, Flicker Removal) applied to the decoded
-//! Y'CbCr frame, before colour management, for both the CPU compositor and the GPU plan.
+//! Analogue and interlaced footage: Interpret Footage ▸ VHS Repair, then Field Options (Always
+//! Deinterlace, Flicker Removal), applied to the decoded Y'CbCr frame before colour management, for
+//! both the CPU compositor and the GPU plan.
+//!
+//! **VHS Repair** ([`filmcraft_restore::vhs`]) hides head-switching noise, moves delayed chroma
+//! back and maps a wrong capture range to 16–235. It runs first, on the frame and on the
+//! neighbours deinterlacing reads, so the deinterlacer sees repaired pictures.
 //!
 //! **Always Deinterlace** shows one field per half frame period, rebuilt to a full picture by
 //! [`filmcraft_restore::deinterlace::bob`]: on a sequence at the field rate (59.94p for NTSC,
@@ -17,20 +22,66 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use filmcraft_frame::VideoFrame;
 use filmcraft_media::{FrameRequest, MediaSource, SharedSource};
-use filmcraft_project::{FieldOptions, FieldProcessing, ItemId, ItemKind, Project, SourceFieldOrder, TrackItem};
+use filmcraft_project::{FieldOptions, FieldProcessing, HeadSwitchFill, ItemId, ItemKind, Project, SourceFieldOrder, TrackItem, VhsRepair};
 use filmcraft_restore::field_order::{self, Detection};
-use filmcraft_restore::{FieldOrder, deinterlace};
+use filmcraft_restore::{FieldOrder, deinterlace, vhs};
 use filmcraft_time::Tick;
 
-/// The decoded frame at media `time` of a track item's source with its Field Options applied.
+/// The decoded frame at media `time` of a track item's source with its footage's VHS Repair and
+/// the clip's Field Options applied.
 pub(crate) fn fetch(project: &Project, item: &TrackItem, src: &SharedSource, time: Tick, scale: f32) -> Option<Arc<VideoFrame>> {
-    let frame = src.video_frame(FrameRequest { time, scale }).ok()?;
+    let raw = src.video_frame(FrameRequest { time, scale }).ok()?;
+    let repair = vhs_repair(project, item.item);
+    let frame = repaired(src, &raw, repair.as_ref());
     let Some(fo) = item.field_options else { return Some(frame) };
-    Some(process(project, item.item, src, &frame, time, scale, fo).unwrap_or(frame))
+    Some(process(project, item.item, src, &raw, &frame, repair.as_ref(), time, scale, fo).unwrap_or(frame))
 }
 
-/// `frame` (the source's picture at `time`) after Field Options; None = use it unchanged.
-fn process(project: &Project, item: ItemId, src: &SharedSource, frame: &Arc<VideoFrame>, time: Tick, scale: f32, fo: FieldOptions) -> Option<Arc<VideoFrame>> {
+/// A media item's Interpret Footage ▸ VHS Repair, when it changes anything.
+fn vhs_repair(project: &Project, item: ItemId) -> Option<VhsRepair> {
+    match project.item(item).map(|i| &i.kind) {
+        Some(ItemKind::Media(m)) => m.interpret.vhs.filter(|r| !r.is_identity()),
+        _ => None,
+    }
+}
+
+/// `frame` with `repair` applied (scaled to the frame's size, so proxies and reduced-resolution
+/// decodes hide the same part of the picture); the frame itself when there is nothing to do or it
+/// is not planar Y'CbCr.
+fn repaired(src: &SharedSource, frame: &Arc<VideoFrame>, repair: Option<&VhsRepair>) -> Arc<VideoFrame> {
+    let Some(r) = repair else { return frame.clone() };
+    let Some(v) = src.info().video.as_ref() else { return frame.clone() };
+    let (fw, fh) = (frame.width.max(1) as f32, frame.height.max(1) as f32);
+    let (sw, sh) = (v.width.max(1) as f32, v.height.max(1) as f32);
+    let lines = if r.head_switch_lines == 0 { 0 } else { (r.head_switch_lines as f32 * fh / sh).ceil().max(1.0) as usize };
+    let rr = vhs::Repair {
+        head_switch_lines: lines,
+        fill: match r.head_switch_fill {
+            HeadSwitchFill::Black => vhs::Fill::Black,
+            HeadSwitchFill::Extend => vhs::Fill::Extend,
+        },
+        chroma_delay: r.chroma_delay * fw / sw,
+        black: r.black / 255.0,
+        white: r.white / 255.0,
+    };
+    let Some(p) = filmcraft_restore::frame::to_planes(frame) else { return frame.clone() };
+    filmcraft_restore::frame::with_planes(frame, &rr.apply(&p)).map(Arc::new).unwrap_or_else(|| frame.clone())
+}
+
+/// `frame` (the source's picture at `time`, `raw` before VHS Repair) after Field Options; None =
+/// use it unchanged.
+#[allow(clippy::too_many_arguments)]
+fn process(
+    project: &Project,
+    item: ItemId,
+    src: &SharedSource,
+    raw: &Arc<VideoFrame>,
+    frame: &Arc<VideoFrame>,
+    repair: Option<&VhsRepair>,
+    time: Tick,
+    scale: f32,
+    fo: FieldOptions,
+) -> Option<Arc<VideoFrame>> {
     let full_h = src.info().video.as_ref()?.height;
     if frame.height != full_h || frame.height < 2 {
         return None;
@@ -61,8 +112,8 @@ fn process(project: &Project, item: ItemId, src: &SharedSource, frame: &Arc<Vide
                 }
                 let n = src.video_frame(FrameRequest { time: rate.tick_of(g), scale }).ok()?;
                 // a source clamps requests past its ends to the end frame: that is not a neighbour
-                let same = Arc::ptr_eq(&n, frame) || (n.pts == frame.pts && frame.pts != Tick::ZERO);
-                (!same && n.width == frame.width && n.height == frame.height).then_some(n)
+                let same = Arc::ptr_eq(&n, raw) || (n.pts == raw.pts && raw.pts != Tick::ZERO);
+                (!same && n.width == raw.width && n.height == raw.height).then(|| repaired(src, &n, repair))
             };
             let (prev, next) = (neighbour(f.saturating_sub(1)), neighbour(f.saturating_add(1)));
             let planes = |x: &Option<Arc<VideoFrame>>| x.as_ref().and_then(|v| filmcraft_restore::frame::to_planes(v));
@@ -141,22 +192,36 @@ fn detected_order(item: ItemId, src: &SharedSource) -> Option<FieldOrder> {
 const RUN: i64 = 6;
 const STRETCHES: [f64; 4] = [0.1, 0.35, 0.6, 0.85];
 
-/// Measure a source's field order from its pictures: a few short stretches spread over the clip
-/// (decoded at full size), combined by [`field_order::combine`].
-pub fn detect(src: &SharedSource) -> Detection {
+/// Frames of a source for measuring: a few short stretches spread over the clip, decoded at full
+/// size, as Y'CbCr planes.
+pub fn sample_frames(src: &SharedSource) -> Vec<Vec<filmcraft_restore::YuvPlanes>> {
     let info = src.info();
     let rate = info.frame_rate();
     let total = if rate.frame_duration().0 > 0 { rate.frame_at(info.duration).max(0) } else { 0 };
-    let mut parts = Vec::new();
     let mut starts: Vec<i64> = STRETCHES.iter().map(|f| ((total as f64 * f) as i64).min((total - RUN).max(0))).collect();
     starts.dedup();
-    for s in starts {
-        let lumas: Vec<_> = (s..s + RUN)
-            .filter_map(|g| src.video_frame(FrameRequest::full(rate.tick_of(g))).ok())
-            .filter_map(|f| filmcraft_restore::frame::to_planes(&f).map(|p| p.y))
-            .collect();
-        parts.push(field_order::detect(&lumas));
-    }
+    starts
+        .into_iter()
+        .map(|s| {
+            (s..s + RUN)
+                .filter_map(|g| src.video_frame(FrameRequest::full(rate.tick_of(g))).ok())
+                .filter_map(|f| filmcraft_restore::frame::to_planes(&f))
+                .collect()
+        })
+        .collect()
+}
+
+/// Measure a capture's head-switching noise, chroma delay and levels from its pictures
+/// ([`vhs::analyze`] on [`sample_frames`]).
+pub fn analyze_vhs(src: &SharedSource) -> vhs::Analysis {
+    let frames: Vec<_> = sample_frames(src).into_iter().flatten().collect();
+    vhs::analyze(&frames)
+}
+
+/// Measure a source's field order from its pictures: a few short stretches spread over the clip
+/// (decoded at full size), combined by [`field_order::combine`].
+pub fn detect(src: &SharedSource) -> Detection {
+    let parts: Vec<Detection> = sample_frames(src).into_iter().map(|run| field_order::detect(&run.into_iter().map(|p| p.y).collect::<Vec<_>>())).collect();
     field_order::combine(&parts)
 }
 

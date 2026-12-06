@@ -7,18 +7,20 @@ depends only on `filmcraft-frame` (and rayon). Plan and background: [docs/knowho
 |---|---|
 | `deinterlace` | `bob`: one field rebuilt to a full picture. Edge-based line averaging gives the spatial guess; the opposite field from half a frame before and after gives the temporal guess; local motion (spread two pixels sideways) limits how far the result may leave the temporal guess, and where the temporal guess lies between the kept lines it is woven in even under motion. `flicker_filter`: Field Options ▸ Flicker Removal (vertical [1 2 1]/4). |
 | `field_order` | Which field comes first, measured from the pictures: per pixel, the comb of the two possible cross-frame weaves is compared (after a sideways blur, capped), and the sum is judged as a z-score, so tape noise cancels out. Progressive and still material give no answer. |
+| `vhs` | VHS-specific repairs: hide the head-switching lines at the bottom (black, or the last clean line of the field repeated), move delayed chroma back, map a wrong capture range to 16–235. `analyze` measures all three from frames: lines that differ from the line two above far more than the lines above the bottom do; the offset that lines chroma edges up with luma edges (normalised cross-correlation of gradient magnitudes, sub-pixel); robust darkest and brightest luma after a light blur, acted on only when clearly outside 16–235. |
 | `frame` | `VideoFrame` (planar `Yuv8` / `Yuv16`, GPU pictures read back) ↔ `YuvPlanes`. |
-| `degrade` | A deterministic VHS damage model (seeded): interlacing, soft luma, chroma bleed and delay, noise, dropouts, line jitter, head-switching noise, dot crawl. |
+| `degrade` | A deterministic VHS damage model (seeded): interlacing, soft luma, chroma bleed and delay, noise, dropouts, line jitter, head-switching noise, dot crawl, wrong capture range. |
 | `synth` | An analytic moving test scene, so every restored picture can be compared with the exact original. |
 | `metrics` | PSNR (and a 4:1:1-weighted Y'CbCr PSNR) and SSIM. |
 
 ## Where it is used
 
-- `filmcraft-render::fields`: Field Options (Always Deinterlace, Flicker Removal) on decoded frames, before colour
+- `filmcraft-render::fields`: Interpret Footage ▸ VHS Repair first (on the frame and the neighbours the deinterlacer
+  reads; scaled for proxies), then Field Options (Always Deinterlace, Flicker Removal) on decoded frames, before colour
   management, for the CPU compositor and the GPU plan alike. Field order: Interpret Footage override, then the
   file's metadata, then measured (cached per source), then lower-first for DV / upper-first otherwise.
 - Engine commands: `clip.fieldOptions`, `clip.interpretFootage {fieldOrder}`, `media.fieldOrder`,
-  `clip.detectFieldOrder`.
+  `clip.detectFieldOrder`, `clip.vhsRepair`, `clip.analyzeVhs`.
 
 ## Quality (unit tests)
 
@@ -31,6 +33,11 @@ On the synthetic scene (160 × 120, 12 interlaced frames), against the field-rat
 | weave (frame as stored) | 24.1 dB | 24.1 dB |
 
 Still fine detail (horizontal lines in a static area) comes back exactly.
+
+VHS repairs (`vhs_tests.rs`, 320 × 240): head-switching lines found exactly (6 of 6, also under the default tape
+noise and under bands of horizontal edges), bottom lines 12.3 → 16.7 dB with the last clean line repeated; chroma delay measured 2.00 / −3.00 pixels
+(1.98 under bleed and noise, 2.97 on 4:2:2), Cr 30.0 → 54.7 dB; a full-range capture measured as 0 / 255, luma
+28.9 → 85.3 dB. Clean and noisy legal pictures get no repair.
 
 On FilmCraft's demo scenes (720 × 480, 59.94 pictures/s woven upper first; `examples/deinterlace_eval.rs`), luma PSNR:
 
@@ -45,7 +52,8 @@ In the app (2026-12-06): simulated captures from `examples/vhs_capture.rs` (YUY2
 with the progressive pictures through the same pipeline (RGB PSNR): city interlaced 37.0 → 42.9 dB with Always
 Deinterlace; city through the VHS damage model 26.3 → 27.3 dB (the rest is noise, chroma and dropouts, for later
 steps). Field order detected right for all four files (city upper first: score +141 clean, +55 VHS; ocean lower first:
-−65 clean, −28 VHS). ffmpeg `testsrc2` interlaced in 4:4:4: 25.2 → 34.8 dB (before the weave check).
+−65 clean, −28 VHS). With VHS Repair from `clip.analyzeVhs` (6 head-switching lines and a 1.99-pixel chroma delay found; true: 6 and 2)
+the deinterlaced city VHS capture goes 27.18 → 27.40 dB, Cb 31.8 → 32.2 dB; the rest is tape noise. ffmpeg `testsrc2` interlaced in 4:4:4: 25.2 → 34.8 dB (before the weave check).
 
 ## Tools
 

@@ -730,9 +730,50 @@ pub enum ColorDialog {
         color_space: String,
         #[serde(default)]
         field_order: String,
+        /// VHS Repair draft, and the stored value it started from (applied only when changed).
+        #[serde(default)]
+        vhs: VhsDraft,
+        #[serde(default)]
+        vhs_was: VhsDraft,
     },
     /// `sequence.colorSettings`.
     Sequence { working_space: String, wide_gamut: bool, auto_tone_map: bool },
+}
+
+/// Interpret Footage ▸ VHS Repair as edited in the dialog (`clip.vhsRepair` on OK).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VhsDraft {
+    pub enabled: bool,
+    pub head_switch_lines: u32,
+    /// "black" | "extend"
+    pub fill: String,
+    pub chroma_delay: f32,
+    /// 8-bit luma code values mapped to 16 / 235.
+    pub black: f32,
+    pub white: f32,
+}
+
+impl Default for VhsDraft {
+    fn default() -> Self {
+        VhsDraft { enabled: false, head_switch_lines: 0, fill: "black".into(), chroma_delay: 0.0, black: 16.0, white: 235.0 }
+    }
+}
+
+impl VhsDraft {
+    pub fn from_repair(r: Option<filmcraft_project::VhsRepair>) -> VhsDraft {
+        match r {
+            None => VhsDraft::default(),
+            Some(r) => VhsDraft {
+                enabled: true,
+                head_switch_lines: r.head_switch_lines,
+                fill: r.head_switch_fill.id().into(),
+                chroma_delay: r.chroma_delay,
+                black: r.black,
+                white: r.white,
+            },
+        }
+    }
 }
 
 /// The Audio Gain dialog (Clip ▸ Audio Gain…, G).

@@ -182,6 +182,65 @@ pub struct Interpretation {
     /// metadata, or measured from the pictures when the file does not say).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field_order: Option<SourceFieldOrder>,
+    /// VHS Repair: head-switching noise, chroma delay and video levels of an analogue capture,
+    /// fixed on the decoded Y'CbCr frames before anything else (None = off).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vhs: Option<VhsRepair>,
+}
+
+/// Interpret Footage ▸ VHS Repair (analogue captures).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct VhsRepair {
+    /// Bottom lines hidden (head-switching noise); 0 = off.
+    pub head_switch_lines: u32,
+    pub head_switch_fill: HeadSwitchFill,
+    /// Chroma delay in pixels: positive when colour lies to the right of the luma edges; the
+    /// colour is moved back by this much.
+    pub chroma_delay: f32,
+    /// The capture's luma black and white as 8-bit code values, mapped to 16 and 235 (BT.601).
+    pub black: f32,
+    pub white: f32,
+}
+
+impl Default for VhsRepair {
+    fn default() -> Self {
+        VhsRepair { head_switch_lines: 0, head_switch_fill: HeadSwitchFill::Black, chroma_delay: 0.0, black: 16.0, white: 235.0 }
+    }
+}
+
+impl VhsRepair {
+    /// Whether the repair changes nothing.
+    pub fn is_identity(&self) -> bool {
+        self.head_switch_lines == 0 && self.chroma_delay == 0.0 && self.black == 16.0 && self.white == 235.0
+    }
+}
+
+/// How the hidden head-switching lines are filled.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HeadSwitchFill {
+    /// Black, like a TV's overscan.
+    #[default]
+    Black,
+    /// The last clean line of the same field, repeated.
+    Extend,
+}
+
+impl HeadSwitchFill {
+    pub fn id(self) -> &'static str {
+        match self {
+            HeadSwitchFill::Black => "black",
+            HeadSwitchFill::Extend => "extend",
+        }
+    }
+    pub fn parse(s: &str) -> Option<HeadSwitchFill> {
+        match s.to_ascii_lowercase().as_str() {
+            "black" => Some(HeadSwitchFill::Black),
+            "extend" | "repeat" => Some(HeadSwitchFill::Extend),
+            _ => None,
+        }
+    }
 }
 
 /// How the frames of a piece of footage are scanned (Interpret Footage ▸ Field Order).

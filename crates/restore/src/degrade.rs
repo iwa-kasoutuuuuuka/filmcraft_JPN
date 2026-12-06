@@ -14,6 +14,7 @@
 //! | [`line_jitter`] | time-base error: each line shifted sideways by a slowly wandering amount |
 //! | [`head_switch`] | head-switching noise: the bottom lines torn sideways |
 //! | [`dot_crawl`] | composite cross-luma: a fine checker on colour edges that flips every frame |
+//! | [`levels`] | a capture card set to the wrong range: luma black and white off 16 / 235 |
 
 use crate::{FieldOrder, Plane, YuvPlanes};
 
@@ -243,6 +244,16 @@ pub fn dot_crawl(f: &mut YuvPlanes, amount: f32, frame: usize) {
     }
 }
 
+/// Wrong capture range: luma black (16) and white (235) moved to `black` and `white` (code
+/// values, 0..1).
+pub fn levels(f: &mut YuvPlanes, black: f32, white: f32) {
+    use crate::vhs::{BLACK, WHITE};
+    let gain = (white - black) / (WHITE - BLACK);
+    for v in &mut f.y.data {
+        *v = black + (*v - BLACK) * gain;
+    }
+}
+
 /// How hard to degrade.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vhs {
@@ -256,6 +267,9 @@ pub struct Vhs {
     pub jitter: f32,
     pub head_switch_lines: usize,
     pub dot_crawl: f32,
+    /// The capture's luma black and white (code values); 16 / 235 = right.
+    pub black: f32,
+    pub white: f32,
 }
 
 impl Default for Vhs {
@@ -272,6 +286,8 @@ impl Default for Vhs {
             jitter: 0.6,
             head_switch_lines: 6,
             dot_crawl: 0.04,
+            black: crate::vhs::BLACK,
+            white: crate::vhs::WHITE,
         }
     }
 }
@@ -289,6 +305,8 @@ impl Vhs {
         jitter: 0.0,
         head_switch_lines: 0,
         dot_crawl: 0.0,
+        black: crate::vhs::BLACK,
+        white: crate::vhs::WHITE,
     };
 
     /// Degrade one (already interlaced) frame, number `index` of its sequence.
@@ -309,6 +327,9 @@ impl Vhs {
         }
         dropouts(f, self.dropouts, rng);
         head_switch(f, self.head_switch_lines, rng);
+        if self.black != crate::vhs::BLACK || self.white != crate::vhs::WHITE {
+            levels(f, self.black, self.white);
+        }
     }
 
     /// Interlace field-rate pictures and degrade every frame (deterministic for a seed).

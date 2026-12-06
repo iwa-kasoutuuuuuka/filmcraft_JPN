@@ -2,13 +2,17 @@
 //! Management… (working space, wide gamut, Auto Tone Map Media). Each applies one engine command
 //! on OK, so it is a single undo step. Automation ids: `colorDialog.space.<id>`,
 //! `colorDialog.working.<id>`, `colorDialog.wideGamut`, `colorDialog.autoToneMap`,
-//! `colorDialog.ok`, `colorDialog.cancel`.
+//! `colorDialog.fieldOrder.<id>`, `colorDialog.fieldOrder.detect`, `colorDialog.vhs.enabled`,
+//! `colorDialog.vhs.lines`, `colorDialog.vhs.fill.<black|extend>`, `colorDialog.vhs.chromaDelay`,
+//! `colorDialog.vhs.black`, `colorDialog.vhs.white`, `colorDialog.vhs.analyze`,
+//! `colorDialog.ok`, `colorDialog.cancel`. Interpret Footage's VHS Repair is applied with a second
+//! command (`clip.vhsRepair`) only when it was changed.
 
 use filmcraft_color::{ColorSpace, WorkingSpace};
 use serde_json::{Value, json};
 
 use crate::FilmcraftApp;
-use crate::state::ColorDialog;
+use crate::state::{ColorDialog, VhsDraft};
 
 pub fn open_interpret(app: &mut FilmcraftApp, params: &Value) {
     let items: Vec<u64> = match params.get("items").and_then(Value::as_array) {
@@ -37,7 +41,11 @@ pub fn open_interpret(app: &mut FilmcraftApp, params: &Value) {
             _ => None,
         })
         .unwrap_or_else(|| "auto".into());
-    app.ui.color_dialog = Some(ColorDialog::Interpret { items, color_space: current, field_order });
+    let vhs = VhsDraft::from_repair(items.first().and_then(|i| match app.session.project.item(filmcraft_project::ItemId(*i)).map(|it| &it.kind) {
+        Some(filmcraft_project::ItemKind::Media(m)) => m.interpret.vhs,
+        _ => None,
+    }));
+    app.ui.color_dialog = Some(ColorDialog::Interpret { items, color_space: current, field_order, vhs_was: vhs.clone(), vhs });
 }
 
 pub fn open_sequence(app: &mut FilmcraftApp) {
@@ -67,10 +75,10 @@ fn buttons(app: &mut FilmcraftApp, ui: &mut egui::Ui) -> (bool, bool) {
 pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
     let Some(mut d) = app.ui.color_dialog.clone() else { return };
     let mut open = true;
-    let mut apply: Option<(&'static str, Value)> = None;
+    let mut apply: Vec<(&'static str, Value)> = Vec::new();
     let mut close = false;
     match &mut d {
-        ColorDialog::Interpret { items, color_space, field_order } => {
+        ColorDialog::Interpret { items, color_space, field_order, vhs, vhs_was } => {
             let detected = items
                 .first()
                 .and_then(|i| app.session.execute("media.colorInfo", json!({"item": i})).ok())
@@ -123,10 +131,15 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                     {
                         *field_order = o.into();
                     }
+                    ui.add_space(6.0);
+                    vhs_section(app, ui, items, vhs);
                     let (ok, cancel) = buttons(app, ui);
                     if ok {
                         let fo = if field_order.is_empty() { "auto" } else { field_order.as_str() };
-                        apply = Some(("clip.interpretFootage", json!({"items": items, "colorSpace": color_space, "fieldOrder": fo})));
+                        apply.push(("clip.interpretFootage", json!({"items": items, "colorSpace": color_space, "fieldOrder": fo})));
+                        if vhs != vhs_was {
+                            apply.push(("clip.vhsRepair", vhs_params(items, vhs)));
+                        }
                     }
                     close = ok || cancel;
                 });
@@ -154,17 +167,90 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                     app.auto.add("colorDialog.autoToneMap", r.rect, "Auto tone map");
                     let (ok, cancel) = buttons(app, ui);
                     if ok {
-                        apply =
-                            Some(("sequence.colorSettings", json!({"workingSpace": working_space, "wideGamut": *wide_gamut, "autoToneMap": *auto_tone_map})));
+                        apply.push(("sequence.colorSettings", json!({"workingSpace": working_space, "wideGamut": *wide_gamut, "autoToneMap": *auto_tone_map})));
                     }
                     close = ok || cancel;
                 });
         }
     }
     app.ui.color_dialog = if close || !open { None } else { Some(d) };
-    if let Some((cmd, p)) = apply
-        && let Err(e) = app.session.execute(cmd, p)
+    for (cmd, p) in apply {
+        if let Err(e) = app.session.execute(cmd, p) {
+            app.ui.status = e.to_string();
+            break;
+        }
+    }
+}
+
+fn vhs_params(items: &[u64], v: &VhsDraft) -> Value {
+    if !v.enabled {
+        return json!({"items": items, "off": true});
+    }
+    json!({
+        "items": items,
+        "headSwitchLines": v.head_switch_lines,
+        "headSwitchFill": v.fill,
+        "chromaDelay": v.chroma_delay,
+        "black": v.black,
+        "white": v.white,
+    })
+}
+
+/// Interpret Footage ▸ VHS Repair: head-switching lines, chroma delay and levels, with Analyze
+/// Pictures filling them in from the first item's frames.
+fn vhs_section(app: &mut FilmcraftApp, ui: &mut egui::Ui, items: &[u64], v: &mut VhsDraft) {
+    ui.label(egui::RichText::new(crate::i18n::tr_ui("VHS Repair")).strong());
+    let r = ui.checkbox(&mut v.enabled, crate::i18n::tr_ui("Repair this capture"));
+    app.auto.add("colorDialog.vhs.enabled", r.rect, "Repair this capture");
+    ui.add_enabled_ui(v.enabled, |ui| {
+        egui::Grid::new("vhs_repair").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
+            ui.label(crate::i18n::tr_ui("Head-switching lines (bottom):"));
+            let r = ui.add(egui::DragValue::new(&mut v.head_switch_lines).range(0..=64));
+            app.auto.add("colorDialog.vhs.lines", r.rect, "Head-switching lines");
+            ui.end_row();
+            ui.label("");
+            ui.vertical(|ui| {
+                if radio(app, ui, "colorDialog.vhs.fill.black", v.fill != "extend", "Fill with black") {
+                    v.fill = "black".into();
+                }
+                if radio(app, ui, "colorDialog.vhs.fill.extend", v.fill == "extend", "Repeat the last clean line") {
+                    v.fill = "extend".into();
+                }
+            });
+            ui.end_row();
+            ui.label(crate::i18n::tr_ui("Chroma delay (pixels):"));
+            let r = ui.add(egui::DragValue::new(&mut v.chroma_delay).range(-32.0..=32.0).speed(0.05).fixed_decimals(2));
+            app.auto.add("colorDialog.vhs.chromaDelay", r.rect, "Chroma delay");
+            ui.end_row();
+            ui.label(crate::i18n::tr_ui("Black level:"));
+            let r = ui.add(egui::DragValue::new(&mut v.black).range(-64.0..=128.0).speed(0.2).fixed_decimals(1));
+            app.auto.add("colorDialog.vhs.black", r.rect, "Black level");
+            ui.end_row();
+            ui.label(crate::i18n::tr_ui("White level:"));
+            let r = ui.add(egui::DragValue::new(&mut v.white).range(128.0..=320.0).speed(0.2).fixed_decimals(1));
+            app.auto.add("colorDialog.vhs.white", r.rect, "White level");
+            ui.end_row();
+        });
+    });
+    let b = ui.button(crate::i18n::tr_ui("Analyze Pictures"));
+    app.auto.add("colorDialog.vhs.analyze", b.rect, "Analyze Pictures");
+    if b.clicked()
+        && let Some(i) = items.first()
     {
-        app.ui.status = e.to_string();
+        match app.session.execute("clip.analyzeVhs", json!({"items": [i], "apply": false})) {
+            Ok(r) => {
+                let s = &r["items"][0]["suggestion"];
+                if s.is_null() {
+                    *v = VhsDraft { fill: v.fill.clone(), ..VhsDraft::default() };
+                } else {
+                    v.enabled = true;
+                    v.head_switch_lines = s["headSwitchLines"].as_u64().unwrap_or(0).min(64) as u32;
+                    v.chroma_delay = s["chromaDelay"].as_f64().unwrap_or(0.0) as f32;
+                    v.black = s["black"].as_f64().unwrap_or(16.0) as f32;
+                    v.white = s["white"].as_f64().unwrap_or(235.0) as f32;
+                }
+            }
+            Err(e) => app.ui.status = e.to_string(),
+        }
     }
 }

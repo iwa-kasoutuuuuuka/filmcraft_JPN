@@ -12,6 +12,8 @@
 //! - [`frame`]: the bridge between [`filmcraft_frame::VideoFrame`] and planes.
 //! - [`degrade`]: a deterministic model of VHS damage (interlacing, chroma shift and bleed, noise,
 //!   dropouts, line jitter, head-switching noise, dot crawl, soft luma) for tests and benches.
+//! - [`vhs`]: VHS-specific repairs (head-switching noise, chroma delay, video levels) and their
+//!   measurement from the pictures.
 //! - [`synth`]: moving test scenes with a known progressive ground truth.
 //! - [`metrics`]: PSNR and SSIM, to prove that a restoration step makes pictures closer to the
 //!   ground truth.
@@ -26,6 +28,7 @@ pub mod frame;
 pub mod metrics;
 mod plane;
 pub mod synth;
+pub mod vhs;
 
 pub use plane::{Plane, YuvPlanes};
 
@@ -89,3 +92,5 @@ impl FieldOrder {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod vhs_tests;
