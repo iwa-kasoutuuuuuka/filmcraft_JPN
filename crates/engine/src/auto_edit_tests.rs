@@ -291,3 +291,41 @@ fn header_capture_time_wins_over_file_date() {
     assert_eq!(r["clips"][0]["source"], "header", "{r}");
     assert_eq!(r["clips"][0]["capturedIso"], "2024-05-01T03:34:56Z", "{r}");
 }
+
+/// Footage shot without sound (or a still) is picture, not a pause: Remove Silence used to cut a
+/// video-only clip down to nothing because the mix is silent under it.
+#[test]
+fn clips_without_sound_survive_the_pause_cut() {
+    let (dir, mut paths) = footage("autoedit-mute");
+    let mute = dir.join("d_mute.mov");
+    crate::media_test_util::make_movie(&mute, DemoScene::Forest, 160, 90, FRAMES);
+    set_mtime(&mute, 1_700_000_300);
+    paths.push(mute.to_string_lossy().into_owned());
+    let mut s = Session::default();
+    let r = s.execute("sequence.autoEdit", json!({"media": paths, "transcribe": false, "transitions": false})).unwrap();
+    let q = s.active_sequence().unwrap();
+    let rate = s.sequence_rate();
+    let kept: i64 = q.video_tracks[0].items.iter().filter(|i| i.name == "d_mute.mov").map(|i| i.duration.0).sum();
+    assert_eq!(Tick(kept), Tick(rate.frame_duration().0 * FRAMES), "{r}");
+    // the pauses in the clips with sound were still cut
+    assert!(r["steps"].as_array().unwrap().iter().any(|x| x["step"] == "removeSilence" && x["removed"].as_u64() >= Some(3)), "{r}");
+}
+
+/// `cover: true` writes the picture beside the project (or the first clip), not into some
+/// per-user folder.
+#[test]
+fn cover_true_goes_beside_the_project() {
+    let (dir, paths) = footage("autoedit-cover-default");
+    let project = dir.join("trip.fcproj");
+    let mut s = Session::default();
+    let r = s
+        .execute(
+            "sequence.autoEdit",
+            json!({"media": paths, "transcribe": false, "cover": true, "name": "Day 2: \"Kyoto\"", "project": project.to_string_lossy()}),
+        )
+        .unwrap();
+    let path = PathBuf::from(r["cover"]["path"].as_str().unwrap());
+    assert_eq!(path.parent(), Some(dir.as_path()), "{r}");
+    assert_eq!(path.file_name().and_then(|n| n.to_str()), Some("Day 2_ _Kyoto_ cover.png"), "{r}");
+    assert!(std::fs::read(&path).unwrap().starts_with(b"\x89PNG"));
+}

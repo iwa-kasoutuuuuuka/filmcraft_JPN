@@ -31,7 +31,7 @@
 //! 8. **narration**: `narration` text read by the TTS engine (`tts.synthesize`) at the start;
 //! 9. **vertical**: a 9:16 / 1:1 / 4:5 version with captions styled for it (`sequence.makeShort`
 //!    without removing silence again, since that already happened);
-//! 10. **cover**: `cover` = a PNG path (or `true` for one next to the project): see `makeCover`.
+//! 10. **cover**: `cover` = a PNG path (or `true` for one beside the project, else beside the first clip): see `makeCover`.
 //!
 //! `project: "path.fcproj"` saves the project afterwards.
 //!
@@ -335,6 +335,13 @@ fn item_path(s: &Session, id: ItemId) -> Option<String> {
         MediaRef::File { path } => Some(path.clone()),
         MediaRef::Generator(_) => None,
     }
+}
+
+/// `name` with the characters Windows does not allow in file names replaced by `_`.
+fn file_safe(name: &str) -> String {
+    let s: String = name.chars().map(|c| if matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() { '_' } else { c }).collect();
+    let s = s.trim().trim_end_matches('.').to_string();
+    if s.is_empty() { "cover".to_string() } else { s }
 }
 
 /// `2024-05-01T03:34:56Z` for Unix seconds.
@@ -770,6 +777,14 @@ fn auto_edit(s: &mut Session, p: &Value) -> Result<Value> {
         let mut cover_out = Value::Null;
         if let Some(path) = &cover {
             let mut q = json!({});
+            // `cover: true` puts it beside the project, else beside the first clip
+            let path = path.clone().or_else(|| {
+                let project = str_p(p, "project").filter(|x| !x.is_empty()).map(str::to_string);
+                let dir = project.or_else(|| info.first().and_then(|x| item_path(s, x.0)))?;
+                let dir = std::path::Path::new(&dir).parent()?;
+                let out_name = s.project.item(out_seq).map(|x| x.name.clone()).unwrap_or_else(|| name.clone());
+                Some(dir.join(format!("{} cover.png", file_safe(&out_name))).to_string_lossy().into_owned())
+            });
             if let Some(path) = path {
                 q["path"] = json!(path);
             }
