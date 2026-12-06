@@ -2325,6 +2325,8 @@ name = "filmcraft-restore"
 version = "0.2.0"
 dependencies = [
  "filmcraft-frame",
+ "filmcraft-media",
+ "filmcraft-time",
  "rayon",
 ]
 
