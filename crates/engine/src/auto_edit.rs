@@ -23,12 +23,16 @@
 //! 3. **remove silence** (`sequence.removeSilence`, the style's thresholds): jump cuts;
 //! 4. **captions** from the transcript (`transcript.createCaptions`), styled for the style;
 //! 5. **transitions** where one source clip meets the next (not on the jump cuts);
+//!    the talk, gaming, variety and unboxing styles also push every other piece of a jump-cut run
+//!    in a little (`zoomCuts`, `sequence.zoomJumpCuts`);
 //! 6. **look**: a Lumetri preset on every video clip;
 //! 7. **music**: a file, or a folder to pick from (a file whose name has one of the style's
 //!    keywords first), on its own audio track for the whole sequence: remixed to the length when
 //!    it is longer (or shorter), else looped; faded out; Essential Sound types set (dialogue and
 //!    music), loudness matched and the music ducked under the voice;
 //! 8. **narration**: `narration` text read by the TTS engine (`tts.synthesize`) at the start;
+//!    then `chapters` (`sequence.autoChapters`: chapter markers where the footage changes) and
+//!    `highlight` (`sequence.makeHighlight`: the liveliest 15–180 s as a short of its own);
 //! 9. **vertical**: a 9:16 / 1:1 / 4:5 version with captions styled for it (`sequence.makeShort`
 //!    without removing silence again, since that already happened);
 //! 10. **cover**: `cover` = a PNG path (or `true` for one beside the project, else beside the first clip): see `makeCover`.
@@ -37,7 +41,7 @@
 //!
 //! The styles (game, variety, cooking, travel, unboxing, talk) differ in how tight the cuts are,
 //! the caption look, the transition, the colour look, how loud the music sits and whether cuts
-//! between clips move onto the beat. They are this project's own choices.
+//! between clips move onto the beat and how far jump cuts are pushed in. They are this project's own choices.
 
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -88,6 +92,8 @@ pub struct Style {
     pub music_lufs: f64,
     /// Move the cuts between clips onto the music's beats.
     pub beat_sync: bool,
+    /// Push every other piece of a jump-cut run in to this Motion scale (percent), or leave them.
+    pub zoom: Option<f64>,
     /// File name words that make a music file fit this style.
     pub music_keywords: &'static [&'static str],
 }
@@ -112,6 +118,7 @@ pub const STYLES: [Style; 6] = [
         look: None,
         music_lufs: -30.0,
         beat_sync: false,
+        zoom: Some(110.0),
         music_keywords: &["talk", "vlog", "chill", "lofi", "トーク"],
     },
     Style {
@@ -132,6 +139,7 @@ pub const STYLES: [Style; 6] = [
         look: Some("Boost Vibrance"),
         music_lufs: -32.0,
         beat_sync: false,
+        zoom: Some(115.0),
         music_keywords: &["game", "gaming", "edm", "electro", "ゲーム"],
     },
     Style {
@@ -152,6 +160,7 @@ pub const STYLES: [Style; 6] = [
         look: Some("Boost Vibrance"),
         music_lufs: -28.0,
         beat_sync: false,
+        zoom: Some(120.0),
         music_keywords: &["variety", "pop", "funny", "comedy", "バラエティ"],
     },
     Style {
@@ -172,6 +181,7 @@ pub const STYLES: [Style; 6] = [
         look: Some("Golden Dusk"),
         music_lufs: -30.0,
         beat_sync: false,
+        zoom: None,
         music_keywords: &["cooking", "kitchen", "acoustic", "jazz", "料理"],
     },
     Style {
@@ -192,6 +202,7 @@ pub const STYLES: [Style; 6] = [
         look: Some("Teal Shadows, Warm Skin"),
         music_lufs: -22.0,
         beat_sync: true,
+        zoom: None,
         music_keywords: &["travel", "cinematic", "upbeat", "adventure", "旅"],
     },
     Style {
@@ -212,6 +223,7 @@ pub const STYLES: [Style; 6] = [
         look: Some("Protect Highlights"),
         music_lufs: -30.0,
         beat_sync: false,
+        zoom: Some(108.0),
         music_keywords: &["unboxing", "review", "tech", "corporate", "開封"],
     },
 ];
@@ -231,6 +243,7 @@ fn style_json(s: &Style) -> Value {
         "look": s.look,
         "musicLufs": s.music_lufs,
         "beatSync": s.beat_sync,
+        "zoomCuts": s.zoom,
         "musicKeywords": s.music_keywords,
     })
 }
@@ -242,7 +255,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
             label: "Auto Edit…",
             menu: &["Sequence"],
             shortcut: None,
-            params: r#"{"media":[path]?,"items":[id]?,"order":"captured"|"name"|"given"="captured","style":"talk"|"game"|"variety"|"cooking"|"travel"|"unboxing"="talk","name":str?,"removeSilence":bool=true,"thresholdDb":f64?,"minSeconds":f64?,"keepSeconds":f64?,"transcribe":bool=true,"language":"auto"|"ja"|"zh"|"en"|ISO 639-1?,"removeFillers":bool?,"captions":bool=true,"transitions":bool=true,"look":bool|"<Lumetri preset>"=true,"music":path|folder?,"musicLufs":f64?,"duck":bool=true,"beatSync":bool?,"narration":str?,"voice":str?,"vertical":false|"9:16"|"1:1"|"4:5"=false,"cover":bool|path?,"coverTitle":str?,"project":path?}"#,
+            params: r#"{"media":[path]?,"items":[id]?,"order":"captured"|"name"|"given"="captured","style":"talk"|"game"|"variety"|"cooking"|"travel"|"unboxing"="talk","name":str?,"removeSilence":bool=true,"thresholdDb":f64?,"minSeconds":f64?,"keepSeconds":f64?,"transcribe":bool=true,"language":"auto"|"ja"|"zh"|"en"|ISO 639-1?,"removeFillers":bool?,"captions":bool=true,"transitions":bool=true,"look":bool|"<Lumetri preset>"=true,"music":path|folder?,"musicLufs":f64?,"duck":bool=true,"beatSync":bool?,"narration":str?,"voice":str?,"zoomCuts":bool|f64?,"chapters":bool|path=false,"highlight":bool|15..180=false,"vertical":false|"9:16"|"1:1"|"4:5"=false,"cover":bool|path?,"coverTitle":str?,"project":path?}"#,
             enabled: always,
             run: auto_edit,
             journal: true,
@@ -565,6 +578,31 @@ fn auto_edit(s: &mut Session, p: &Value) -> Result<Value> {
         Some(Value::String(path)) if !path.is_empty() => Some(Some(path.clone())),
         Some(_) => return Err(bad(CMD, "`cover` must be true, false or a file path")),
     };
+    let zoom_cuts: Option<f64> = match p.get("zoomCuts") {
+        None | Some(Value::Null) => st.zoom,
+        Some(Value::Bool(false)) => None,
+        Some(Value::Bool(true)) => Some(st.zoom.unwrap_or(110.0)),
+        Some(v) => Some(
+            v.as_f64()
+                .filter(|z| z.is_finite() && (100.5..=200.0).contains(z))
+                .ok_or_else(|| bad(CMD, "`zoomCuts` must be true, false or a scale from 100.5 to 200 (%)"))?,
+        ),
+    };
+    let chapters: Option<Option<String>> = match p.get("chapters") {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => None,
+        Some(Value::Bool(true)) => Some(None),
+        Some(Value::String(path)) if !path.is_empty() => Some(Some(path.clone())),
+        Some(_) => return Err(bad(CMD, "`chapters` must be true, false or a text file path")),
+    };
+    let highlight: Option<f64> = match p.get("highlight") {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => None,
+        Some(Value::Bool(true)) => Some(45.0),
+        Some(v) => Some(
+            v.as_f64()
+                .filter(|x| x.is_finite() && (15.0..=180.0).contains(x))
+                .ok_or_else(|| bad(CMD, "`highlight` must be true, false or a length from 15 to 180 seconds"))?,
+        ),
+    };
     let media = strs_p(p, "media");
     let given_items = ids_p(p, "items");
     if media.is_empty() && given_items.is_empty() {
@@ -698,6 +736,15 @@ fn auto_edit(s: &mut Session, p: &Value) -> Result<Value> {
             }
         }
 
+        // 5b. push in on every other jump cut
+        if let Some(z) = zoom_cuts {
+            match s.execute("sequence.zoomJumpCuts", json!({"zoom": z})) {
+                Ok(r) if r["zoomed"].as_u64().unwrap_or(0) > 0 => steps.push(json!({"step": "zoomCuts", "zoom": z, "zoomed": r["zoomed"], "cuts": r["cuts"]})),
+                Ok(_) => {}
+                Err(e) => skipped.push(format!("zoomCuts: {e}")),
+            }
+        }
+
         // 6. look
         if let Some(look) = &look {
             let clips = all_clips(s, true);
@@ -755,6 +802,32 @@ fn auto_edit(s: &mut Session, p: &Value) -> Result<Value> {
             }
         }
 
+        // 8b. chapters
+        if let Some(path) = &chapters {
+            let mut q = json!({});
+            if let Some(path) = path {
+                q["path"] = json!(path);
+            }
+            match s.execute("sequence.autoChapters", q) {
+                Ok(r) => steps.push(json!({"step": "chapters", "count": r["added"], "text": r["text"], "tooFew": r["tooFew"]})),
+                Err(e) => skipped.push(format!("chapters: {e}")),
+            }
+        }
+
+        // 8c. highlight short (from the main edit, which is opened again afterwards)
+        let mut highlight_out = Value::Null;
+        if let Some(secs) = highlight {
+            let q = json!({"seconds": secs, "aspect": vertical.unwrap_or("9:16"), "captions": captions && has_words(s), "name": format!("{name} Highlight")});
+            match s.execute("sequence.makeHighlight", q) {
+                Ok(r) => {
+                    highlight_out = r["output"].clone();
+                    steps.push(json!({"step": "highlight", "sequence": r["output"], "startSeconds": r["startSeconds"], "seconds": r["seconds"]}));
+                }
+                Err(e) => skipped.push(format!("highlight: {e}")),
+            }
+            s.execute("sequence.open", json!({"item": seq.0}))?;
+        }
+
         // 9. vertical version
         let mut out_seq = seq;
         if let Some(aspect) = vertical {
@@ -801,7 +874,7 @@ fn auto_edit(s: &mut Session, p: &Value) -> Result<Value> {
         }
         let duration = s.project.sequence(seq).map(|q| q.duration()).unwrap_or_default();
         Ok(json!({"sequence": seq.0, "output": out_seq.0, "name": name, "style": st.id, "order": order, "clips": clips,
-                  "duration": duration.0, "seconds": duration.seconds(), "steps": steps, "skipped": skipped, "cover": cover_out}))
+                  "duration": duration.0, "seconds": duration.seconds(), "steps": steps, "skipped": skipped, "cover": cover_out, "highlight": highlight_out}))
     })();
     match built {
         Ok(mut r) => {

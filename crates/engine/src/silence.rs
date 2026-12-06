@@ -23,7 +23,7 @@ use crate::{EngineError, Result, Session};
 
 const CMD: &str = "sequence.removeSilence";
 /// Envelope windows per second (10 ms each).
-const WINDOWS_PER_SECOND: i64 = 100;
+pub(crate) const WINDOWS_PER_SECOND: i64 = 100;
 /// Longest sequence the detector scans (24 hours of windows).
 const MAX_WINDOWS: usize = 24 * 3600 * WINDOWS_PER_SECOND as usize;
 /// Ranges listed in the reply (all of them are removed; the list is for display).
@@ -91,7 +91,7 @@ pub fn find_silences(peaks: &[f32], windows_per_second: i64, threshold: f32, min
 }
 
 /// Peak level of the active sequence's mix in windows of `1 / WINDOWS_PER_SECOND` seconds.
-fn mix_envelope(s: &Session) -> Result<Vec<f32>> {
+pub(crate) fn mix_envelope(s: &Session) -> Result<Vec<f32>> {
     let seq_id = s.state.active_sequence.ok_or(EngineError::NoSequence)?;
     let q = s.project.sequence(seq_id).ok_or(EngineError::NoSequence)?;
     let sr = i64::from(q.settings.sample_rate.max(1));

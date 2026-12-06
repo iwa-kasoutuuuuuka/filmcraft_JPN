@@ -17,6 +17,11 @@ Engine: `crates/engine/src/auto_edit.rs`. Dialog: `crates/ui-egui/src/panels/men
 | `sequence.autoEditStyles` | — | the styles and their settings |
 | `media.captureTimes` | — | when each clip was shot |
 | `sequence.makeCover` | Sequence ▸ Make Cover Image… | the most striking frame (or `time`) with an optional `title`, as a PNG |
+| `sequence.zoomJumpCuts` | Sequence ▸ Zoom Jump Cuts… | every other piece of a jump-cut run pushed in (`zoom`, default 110 %) |
+| `sequence.autoChapters` | Markers ▸ Add Chapters Automatically… | chapter markers where the footage changes, with the YouTube chapter list |
+| `sequence.makeHighlight` | Sequence ▸ Make Highlight Short… | the liveliest `seconds` (15–180) as a sequence of its own, vertical by default |
+
+`crates/engine/src/highlights.rs` holds the last three.
 
 ## Pipeline
 
@@ -37,6 +42,10 @@ that cannot run is listed in `skipped` while the rest still happens.
    for the style (size scales with the frame).
 5. **Transitions** (`transitions`) — the style's transition only where one source clip meets the
    next, never on the jump cuts inside a clip.
+   **Jump-cut zoom** (`zoomCuts`: `true`, `false` or a scale in %) — the talk (110 %), gaming
+   (115 %), variety (120 %) and unboxing (108 %) styles push every other piece of a run of jump
+   cuts in, towards a point a little above the centre, so the cut reads as a change of framing.
+   Animated scales are left alone; travel and cooking keep the framing.
 6. **Look** (`look`: `true`, `false` or a Lumetri preset name) — the style's Lumetri preset on every
    video clip.
 7. **Music** (`music`: a file or a folder; `musicLufs`, `duck`, `beatSync`) — from a folder, the first
@@ -46,6 +55,15 @@ that cannot run is listed in `skipped` while the rest still happens.
    *Music* at the style's level, ducked under the voice. The travel style moves the cuts between
    clips onto the beat.
 8. **Narration** (`narration`, `voice`) — text read by the TTS engine (`tts.synthesize`) at the start.
+   **Chapters** (`chapters`: `true` or a text file path) — `sequence.autoChapters`: chapter
+   markers where one source clip ends and the next begins, at least 10 s apart; one long take gets
+   about one chapter per two minutes at the nearest cut. Titles are the first words heard there,
+   else the clip name. The YouTube list ("0:00 …") is in the result and in the file.
+   **Highlight short** (`highlight`: `true` for 45 s, or 15–180 seconds) — `sequence.makeHighlight`:
+   each half second is scored for loudness, words spoken and how much the picture changes; the best
+   stretch, its ends moved to the nearest cut, becomes a copy of the edit with the rest
+   ripple-deleted, then a vertical short of it (the `vertical` shape, else 9:16). `highlight` in the
+   result names it; the full edit is open again afterwards.
 9. **Short video** (`vertical`: `"9:16"`, `"1:1"`, `"4:5"`) — `sequence.makeShort` without removing
    silence again: a nested, subject-following vertical version with its own captions. It is the
    open sequence afterwards (`output` in the result).

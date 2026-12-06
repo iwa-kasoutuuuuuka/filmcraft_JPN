@@ -68,6 +68,9 @@ fn meta(command: &str) -> Option<(&'static str, &'static str, &'static str)> {
         "sequence.makeShort" => ("Make Short Video", "makeShort", "Create"),
         "sequence.autoEdit" => ("Auto Edit", "autoEdit", "Edit"),
         "sequence.makeCover" => ("Make Cover Image", "makeCover", "Export"),
+        "sequence.zoomJumpCuts" => ("Zoom Jump Cuts", "zoomJumpCuts", "Zoom"),
+        "sequence.autoChapters" => ("Add Chapters Automatically", "autoChapters", "Add"),
+        "sequence.makeHighlight" => ("Make Highlight Short", "makeHighlight", "Create"),
         "clip.censor" => ("Censor Area", "censor", "OK"),
         "sequence.simplify" => ("Simplify Sequence", "simplify", "Simplify"),
         "sequence.transcribe" => ("Transcribe Sequence", "transcribe", "Transcribe"),
@@ -102,6 +105,9 @@ fn dialog_command(id: &str) -> Option<&'static str> {
         "sequence.makeShort" => "sequence.makeShort",
         "sequence.autoEdit" => "sequence.autoEdit",
         "sequence.makeCover" => "sequence.makeCover",
+        "sequence.zoomJumpCuts" => "sequence.zoomJumpCuts",
+        "sequence.autoChapters" => "sequence.autoChapters",
+        "sequence.makeHighlight" => "sequence.makeHighlight",
         "clip.censor" => "clip.censor",
         "sequence.simplify" => "sequence.simplify",
         "sequence.transcribe" => "sequence.transcribe",
@@ -368,11 +374,15 @@ fn defaults(app: &mut FilmcraftApp, cmd: &str, id: &str) -> Result<(Value, Value
             let names: Vec<String> = items.iter().filter_map(|i| s.project.item(filmcraft_project::ItemId(*i)).map(|x| x.name.clone())).collect();
             (
                 json!({"mediaText": "", "items": items, "style": "talk", "order": "captured", "removeSilence": true, "transcribe": true, "language": "auto",
-                       "captions": true, "transitions": true, "look": true, "music": "", "duck": true, "narration": "", "vertical": "off", "cover": false, "coverTitle": ""}),
+                       "captions": true, "transitions": true, "look": true, "music": "", "duck": true, "narration": "", "vertical": "off", "cover": false, "coverTitle": "",
+                       "zoomCuts": true, "chapters": false, "highlight": false, "highlightSeconds": 45.0}),
                 json!({"names": names}),
             )
         }
         "sequence.makeCover" => (json!({"title": "", "candidates": 12.0}), Value::Null),
+        "sequence.zoomJumpCuts" => (json!({"zoom": 110.0}), Value::Null),
+        "sequence.autoChapters" => (json!({"minSeconds": 10.0, "replace": true}), Value::Null),
+        "sequence.makeHighlight" => (json!({"seconds": 45.0, "aspect": "9:16", "captions": true}), Value::Null),
         "clip.censor" => (json!({"style": "mosaic", "shape": "ellipse", "strength": 50.0, "track": "none"}), Value::Null),
         "sequence.simplify" => {
             let name = s.state.active_sequence.and_then(|q| s.project.item(q)).map(|i| format!("{} (Simplified)", i.name)).unwrap_or_default();
@@ -841,6 +851,7 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                     check(ui, &mut elems, pre, p, "captions", "Add captions");
                     check(ui, &mut elems, pre, p, "transitions", "Transitions between clips");
                     check(ui, &mut elems, pre, p, "look", "Colour look of the style");
+                    check(ui, &mut elems, pre, p, "zoomCuts", "Push in on jump cuts (talk styles)");
                     ui.separator();
                     ui.horizontal(|ui| {
                         text(ui, &mut elems, pre, p, "music", "Background music (file or folder):", 220.0);
@@ -853,6 +864,11 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                     check(ui, &mut elems, pre, p, "duck", "Lower the music under the voice");
                     text(ui, &mut elems, pre, p, "narration", "Narration text (AI voice):", 260.0);
                     radios(ui, &mut elems, pre, p, "vertical", "Short video:", &[("off", "None"), ("9:16", "Vertical 9:16"), ("1:1", "Square 1:1"), ("4:5", "Vertical 4:5")]);
+                    check(ui, &mut elems, pre, p, "chapters", "Add chapter markers (YouTube chapters)");
+                    check(ui, &mut elems, pre, p, "highlight", "Make a highlight short");
+                    if p["highlight"] == true {
+                        number(ui, &mut elems, pre, p, "highlightSeconds", "Highlight length:", 15.0..=180.0, " s");
+                    }
                     check(ui, &mut elems, pre, p, "cover", "Make a cover image");
                     if p["cover"] == true {
                         text(ui, &mut elems, pre, p, "coverTitle", "Cover title:", 260.0);
@@ -863,6 +879,21 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                         ))
                         .weak(),
                     );
+                }
+                "sequence.zoomJumpCuts" => {
+                    number(ui, &mut elems, pre, p, "zoom", "Push-in scale:", 101.0..=200.0, " %");
+                    ui.label(RichText::new(crate::i18n::tr_ui("Every other piece of a run of jump cuts on V1 is pushed in, so the cuts read as a change of framing.")).weak());
+                }
+                "sequence.autoChapters" => {
+                    number(ui, &mut elems, pre, p, "minSeconds", "Shortest chapter:", 1.0..=600.0, " s");
+                    check(ui, &mut elems, pre, p, "replace", "Replace the chapter markers there are");
+                    ui.label(RichText::new(crate::i18n::tr_ui("Chapter markers where the footage changes (and at pauses in one long take), titled from the transcript or the clip name.")).weak());
+                }
+                "sequence.makeHighlight" => {
+                    number(ui, &mut elems, pre, p, "seconds", "Length:", 15.0..=180.0, " s");
+                    radios(ui, &mut elems, pre, p, "aspect", "Shape:", &[("9:16", "Vertical 9:16"), ("1:1", "Square 1:1"), ("4:5", "Vertical 4:5"), ("none", "As the sequence")]);
+                    check(ui, &mut elems, pre, p, "captions", "Add captions");
+                    ui.label(RichText::new(crate::i18n::tr_ui("The liveliest part of the sequence (loud, talkative, moving) as a new sequence; the original is not changed.")).weak());
                 }
                 "sequence.makeCover" => {
                     text(ui, &mut elems, pre, p, "title", "Title:", 260.0);
@@ -1082,6 +1113,21 @@ fn run(app: &mut FilmcraftApp, d: &ClipDialogDraft) -> Result<Option<String>, St
             };
             Ok(None)
         }
+        "sequence.autoChapters" => {
+            let r = s.execute("sequence.autoChapters", p.clone()).map_err(|e| e.to_string())?;
+            app.ui.status = crate::tf!("Added {} chapter markers", "チャプターマーカーを {} 個追加しました", r["added"].as_u64().unwrap_or(0));
+            Ok(None)
+        }
+        "sequence.makeHighlight" => {
+            let r = s.execute("sequence.makeHighlight", p.clone()).map_err(|e| e.to_string())?;
+            app.ui.status = crate::tf!(
+                "Highlight: {:.0}–{:.0} s",
+                "見どころ: {:.0}〜{:.0} 秒",
+                r["startSeconds"].as_f64().unwrap_or(0.0),
+                r["startSeconds"].as_f64().unwrap_or(0.0) + r["seconds"].as_f64().unwrap_or(0.0)
+            );
+            Ok(None)
+        }
         "sequence.makeCover" => {
             let mut q = json!({"candidates": p["candidates"].as_f64().unwrap_or(12.0).round().clamp(1.0, 48.0) as u64});
             if let Some(t) = p["title"].as_str().filter(|t| !t.trim().is_empty()) {
@@ -1192,7 +1238,7 @@ pub fn auto_edit_params(p: &Value) -> Value {
     if p["items"].as_array().is_some_and(|a| !a.is_empty()) {
         q["items"] = p["items"].clone();
     }
-    for k in ["style", "order", "removeSilence", "transcribe", "captions", "transitions", "look", "duck", "cover"] {
+    for k in ["style", "order", "removeSilence", "transcribe", "captions", "transitions", "look", "duck", "cover", "chapters"] {
         if !p[k].is_null() {
             q[k] = p[k].clone();
         }
@@ -1204,6 +1250,13 @@ pub fn auto_edit_params(p: &Value) -> Value {
     }
     if let Some(l) = p["language"].as_str().filter(|l| !l.is_empty() && *l != "auto") {
         q["language"] = json!(l);
+    }
+    // ticked: the style decides how far (talk styles push in, travel and cooking do not)
+    if p["zoomCuts"] == false {
+        q["zoomCuts"] = json!(false);
+    }
+    if p["highlight"] == true {
+        q["highlight"] = json!(p["highlightSeconds"].as_f64().unwrap_or(45.0).round().clamp(15.0, 180.0));
     }
     q["vertical"] = match p["vertical"].as_str() {
         Some(a @ ("9:16" | "1:1" | "4:5")) => json!(a),

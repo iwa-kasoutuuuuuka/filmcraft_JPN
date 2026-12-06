@@ -29,6 +29,7 @@ pub mod essential_sound;
 pub mod export_tools;
 pub mod graphic_templates;
 pub mod graphics;
+pub mod highlights;
 pub mod interchange;
 pub mod keyboard;
 pub mod masks;
@@ -1073,6 +1074,8 @@ mod essential_sound_tests;
 mod export_tests;
 #[cfg(test)]
 mod file_tests;
+#[cfg(test)]
+mod highlights_tests;
 #[cfg(test)]
 mod image_sequence_tests;
 #[cfg(test)]

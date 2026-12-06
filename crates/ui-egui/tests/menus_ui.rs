@@ -398,6 +398,9 @@ fn auto_edit_dialog() {
         "autoEdit.music.browse",
         "autoEdit.vertical.9:16",
         "autoEdit.cover",
+        "autoEdit.zoomCuts",
+        "autoEdit.chapters",
+        "autoEdit.highlight",
         "autoEdit.ok",
         "autoEdit.cancel",
     ] {
@@ -442,4 +445,40 @@ fn auto_edit_dialog_params() {
     assert_eq!(q["narration"], "こんにちは");
     let q = filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({"vertical": "4:5", "language": "ja"}));
     assert_eq!((q["vertical"].as_str(), q["language"].as_str()), (Some("4:5"), Some("ja")));
+    // ticked zoom is the style's choice; unticked turns it off; the highlight carries its length
+    assert!(q.get("zoomCuts").is_none() && q.get("highlight").is_none(), "{q}");
+    let q =
+        filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({"zoomCuts": false, "chapters": true, "highlight": true, "highlightSeconds": 500.0}));
+    assert_eq!((q["zoomCuts"].clone(), q["chapters"].clone(), q["highlight"].clone()), (json!(false), json!(true), json!(180.0)));
+}
+
+/// Sequence ▸ Zoom Jump Cuts…, Markers ▸ Add Chapters Automatically…, Sequence ▸ Make Highlight
+/// Short…: each opens its dialog and runs as one undo step.
+#[test]
+fn finishing_touch_dialogs() {
+    let mut d = Driver::new();
+    let menus = d.ok("ui.menu.list", json!({}));
+    let find = |id: &str| menus.as_array().unwrap().iter().find(|m| m["id"] == id).cloned().unwrap_or_else(|| panic!("{id} not in menus"));
+    assert_eq!(find("sequence.zoomJumpCuts")["path"], json!(["Sequence"]));
+    assert_eq!(find("sequence.autoChapters")["path"], json!(["Markers"]));
+    assert_eq!(find("sequence.makeHighlight")["label"], "Make Highlight Short…");
+    for (cmd, pre, ids) in [
+        ("sequence.zoomJumpCuts", "zoomJumpCuts", vec!["zoom"]),
+        ("sequence.autoChapters", "autoChapters", vec!["minSeconds", "replace"]),
+        ("sequence.makeHighlight", "makeHighlight", vec!["seconds", "aspect.9:16", "aspect.none", "captions"]),
+    ] {
+        assert_eq!(d.menu(cmd)["dialog"], pre);
+        for id in ids.iter().map(|i| format!("{pre}.{i}")).chain([format!("{pre}.ok"), format!("{pre}.cancel")]) {
+            assert!(d.has(&id), "{id}");
+        }
+        d.click(&format!("{pre}.cancel"));
+        assert!(!d.dialog_open());
+    }
+    let undo0 = d.app().session.history.undo.len();
+    d.menu("sequence.autoChapters");
+    d.ok("ui.set", json!({"menuDialog": {"minSeconds": 1.0}}));
+    d.click("autoChapters.ok");
+    assert!(!d.dialog_open(), "{:?}", d.app().ui.status);
+    assert_eq!(d.app().session.history.undo.len(), undo0 + 1);
+    assert!(d.app().session.active_sequence().unwrap().markers.iter().any(|m| m.kind == filmcraft_project::MarkerKind::Chapter));
 }

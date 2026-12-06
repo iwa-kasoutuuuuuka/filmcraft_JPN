@@ -347,6 +347,9 @@ fn tr_ja(s: &str) -> &str {
         "Make Short Video…" => "ショート動画を作成…",
         "Auto Edit…" => "自動編集…",
         "Make Cover Image…" => "カバー画像を作成…",
+        "Zoom Jump Cuts…" => "ジャンプカットをズーム…",
+        "Add Chapters Automatically…" => "チャプターを自動で追加…",
+        "Make Highlight Short…" => "見どころショートを作成…",
         "Auto Edit Styles" => "自動編集のスタイル",
         "Capture Times" => "撮影日時",
         "Make Short Video" => "ショート動画を作成",
@@ -1864,6 +1867,28 @@ fn tr_ui_ja(s: &str) -> &str {
         "Short video:" => "ショート動画:",
         "Make a cover image" => "カバー画像を作る",
         "Cover title:" => "カバーのタイトル:",
+        "Push in on jump cuts (talk styles)" => "ジャンプカットでズームする（トーク系スタイル）",
+        "Add chapter markers (YouTube chapters)" => "チャプターマーカーを付ける（YouTube チャプター）",
+        "Make a highlight short" => "見どころショートを作る",
+        "Highlight length:" => "見どころの長さ:",
+        "Zoom Jump Cuts" => "ジャンプカットをズーム",
+        "Add Chapters Automatically" => "チャプターを自動で追加",
+        "Make Highlight Short" => "見どころショートを作成",
+        "Push-in scale:" => "ズームの拡大率:",
+        "Every other piece of a run of jump cuts on V1 is pushed in, so the cuts read as a change of framing." => {
+            "V1 のジャンプカットで、1 つおきのカットを少し拡大します。カットが画角の切り替えに見えるようになります。"
+        }
+        "Shortest chapter:" => "最短のチャプター:",
+        "Replace the chapter markers there are" => "今あるチャプターマーカーを置き換える",
+        "Chapter markers where the footage changes (and at pauses in one long take), titled from the transcript or the clip name." => {
+            "素材が切り替わる所（長回し 1 本なら間の所）にチャプターマーカーを打ちます。タイトルは文字起こしかクリップ名から付けます。"
+        }
+        "Length:" => "長さ:",
+        "As the sequence" => "シーケンスと同じ",
+        "The liveliest part of the sequence (loud, talkative, moving) as a new sequence; the original is not changed." => {
+            "シーケンスでいちばん盛り上がる部分（音が大きい・よくしゃべる・動きがある）を新しいシーケンスにします。元のシーケンスは変更しません。"
+        }
+        "Add" => "追加",
         "Makes a new sequence from your footage. Everything stays editable on the timeline; one undo removes it. Steps that cannot run (no speech model, no music) are skipped." => {
             "素材から新しいシーケンスを作ります。結果はすべてタイムライン上で編集でき、1 回の取り消しで元に戻せます。実行できない手順（音声認識モデルや BGM がない等）は飛ばします。"
         }

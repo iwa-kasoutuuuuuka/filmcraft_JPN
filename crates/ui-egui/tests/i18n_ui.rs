@@ -160,6 +160,9 @@ fn screens() -> Vec<(&'static str, String)> {
         "sequence.makeVertical",
         "sequence.autoEdit",
         "sequence.makeCover",
+        "sequence.zoomJumpCuts",
+        "sequence.autoChapters",
+        "sequence.makeHighlight",
         "clip.censor",
         "tts.synthesize",
     ] {
