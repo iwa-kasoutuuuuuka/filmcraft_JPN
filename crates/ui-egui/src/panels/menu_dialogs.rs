@@ -74,6 +74,7 @@ fn meta(command: &str) -> Option<(&'static str, &'static str, &'static str)> {
         "sequence.makeHighlights" => ("Make Several Shorts", "makeHighlights", "Create"),
         "sequence.addHook" => ("Add Opening Hook", "addHook", "Add"),
         "sequence.addBroll" => ("Add B-roll Automatically", "addBroll", "Add"),
+        "sequence.addReactions" => ("Add Reaction Effects", "addReactions", "Add"),
         "sequence.makeThumbnails" => ("Make Thumbnail Candidates", "makeThumbnails", "Export"),
         "captions.styleBySpeaker" => ("Caption Colours by Speaker", "styleBySpeaker", "OK"),
         "clip.censor" => ("Censor Area", "censor", "OK"),
@@ -116,6 +117,7 @@ fn dialog_command(id: &str) -> Option<&'static str> {
         "sequence.makeHighlights" => "sequence.makeHighlights",
         "sequence.addHook" => "sequence.addHook",
         "sequence.addBroll" => "sequence.addBroll",
+        "sequence.addReactions" => "sequence.addReactions",
         "sequence.makeThumbnails" => "sequence.makeThumbnails",
         "captions.styleBySpeaker" => "captions.styleBySpeaker",
         "clip.censor" => "clip.censor",
@@ -385,7 +387,7 @@ fn defaults(app: &mut FilmcraftApp, cmd: &str, id: &str) -> Result<(Value, Value
             (
                 json!({"mediaText": "", "items": items, "style": "talk", "order": "captured", "removeSilence": true, "transcribe": true, "language": "auto",
                        "captions": true, "transitions": true, "look": true, "music": "", "duck": true, "narration": "", "vertical": "off", "cover": false, "coverTitle": "",
-                       "zoomCuts": true, "chapters": false, "highlight": false, "highlightSeconds": 45.0, "karaoke": false, "speakerCaptions": true,
+                       "zoomCuts": true, "chapters": false, "highlight": false, "highlightSeconds": 45.0, "karaoke": false, "reactions": false, "sfxFolder": "", "speakerCaptions": true,
                        "hook": false, "hookSeconds": 5.0, "broll": "", "shorts": false, "shortsCount": 3.0, "thumbnails": false, "thumbnailsCount": 3.0}),
                 json!({"names": names}),
             )
@@ -397,6 +399,7 @@ fn defaults(app: &mut FilmcraftApp, cmd: &str, id: &str) -> Result<(Value, Value
         "sequence.makeHighlights" => (json!({"count": 3.0, "seconds": 45.0, "aspect": "9:16", "captions": true}), Value::Null),
         "sequence.addHook" => (json!({"seconds": 5.0}), Value::Null),
         "sequence.addBroll" => (json!({"folder": "", "seconds": 3.0, "every": 15.0, "match": true}), Value::Null),
+        "sequence.addReactions" => (json!({"sfx": true, "zoom": true, "emphasis": true, "zoomScale": 115.0, "sfxFolder": ""}), Value::Null),
         "sequence.makeThumbnails" => (json!({"count": 3.0, "title": "", "titleColor": "#ffe14d"}), Value::Null),
         "captions.styleBySpeaker" => (json!({"colors": true, "sides": true}), Value::Null),
         "clip.censor" => (json!({"style": "mosaic", "shape": "ellipse", "strength": 50.0, "track": "none"}), Value::Null),
@@ -869,6 +872,15 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                         check(ui, &mut elems, pre, p, "karaoke", "Light up the spoken word (karaoke captions)");
                         check(ui, &mut elems, pre, p, "speakerCaptions", "A colour and side for each speaker");
                     }
+                    check(ui, &mut elems, pre, p, "reactions", "Reaction effects (sound effects, zoom, emphasized captions)");
+                    ui.horizontal(|ui| {
+                        text(ui, &mut elems, pre, p, "sfxFolder", "Sound effects (folder):", 220.0);
+                        let r = ui.button(crate::i18n::tr_ui("Browse…"));
+                        push(&mut elems, "autoEdit.sfxFolder.browse", &r, "Browse");
+                        if r.clicked() {
+                            browse = Some("sfxFolder".into());
+                        }
+                    });
                     check(ui, &mut elems, pre, p, "transitions", "Transitions between clips");
                     check(ui, &mut elems, pre, p, "look", "Colour look of the style");
                     check(ui, &mut elems, pre, p, "zoomCuts", "Push in on jump cuts (talk styles)");
@@ -959,6 +971,23 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                     number(ui, &mut elems, pre, p, "every", "About every:", 4.0..=120.0, " s");
                     check(ui, &mut elems, pre, p, "match", "Where the file name is said");
                     ui.label(RichText::new(crate::i18n::tr_ui("Cutaway clips go on a free video track above the talk, picture only; the Project panel selection is used when no folder is given.")).weak());
+                }
+                "sequence.addReactions" => {
+                    check(ui, &mut elems, pre, p, "sfx", "Sound effect");
+                    check(ui, &mut elems, pre, p, "zoom", "Punch-in zoom");
+                    if p["zoom"] == true {
+                        number(ui, &mut elems, pre, p, "zoomScale", "Zoom to:", 101.0..=200.0, " %");
+                    }
+                    check(ui, &mut elems, pre, p, "emphasis", "Emphasized caption");
+                    ui.horizontal(|ui| {
+                        text(ui, &mut elems, pre, p, "sfxFolder", "Sound effects (folder):", 220.0);
+                        let r = ui.button(crate::i18n::tr_ui("Browse…"));
+                        push(&mut elems, "addReactions.sfxFolder.browse", &r, "Browse");
+                        if r.clicked() {
+                            browse = Some("sfxFolder".into());
+                        }
+                    });
+                    ui.label(RichText::new(crate::i18n::tr_ui("Where somebody shouts or laughs (loud bursts, exclamations in the transcript): a sound, a quick zoom and a bigger caption. Without a folder the sounds are made by the editor.")).weak());
                 }
                 "sequence.makeThumbnails" => {
                     number(ui, &mut elems, pre, p, "count", "How many:", 1.0..=6.0, "");
@@ -1226,6 +1255,17 @@ fn run(app: &mut FilmcraftApp, d: &ClipDialogDraft) -> Result<Option<String>, St
             app.ui.status = crate::tf!("Placed {} B-roll clips", "B ロールを {} 本置きました", r["placed"].as_u64().unwrap_or(0));
             Ok(None)
         }
+        "sequence.addReactions" => {
+            let mut q = json!({"sfx": p["sfx"] != false, "zoom": p["zoom"] != false, "emphasis": p["emphasis"] != false,
+                               "zoomScale": p["zoomScale"].as_f64().unwrap_or(115.0).clamp(101.0, 200.0)});
+            if let Some(f) = p["sfxFolder"].as_str().map(|f| f.trim().trim_matches('"')).filter(|f| !f.is_empty()) {
+                q["sfxFolder"] = json!(f);
+            }
+            let r = s.execute("sequence.addReactions", q).map_err(|e| e.to_string())?;
+            app.ui.status =
+                crate::tf!("Added reaction effects at {} moments", "{} か所にリアクション演出を追加しました", r["moments"].as_array().map_or(0, Vec::len));
+            Ok(None)
+        }
         "sequence.makeThumbnails" => {
             let mut q = json!({"count": p["count"].as_f64().unwrap_or(3.0).round().clamp(1.0, 6.0)});
             if let Some(t) = p["title"].as_str().filter(|t| !t.trim().is_empty()) {
@@ -1371,6 +1411,13 @@ pub fn auto_edit_params(p: &Value) -> Value {
     // unticked: the style decides (gaming, variety and unboxing light up the words)
     if p["karaoke"] == true {
         q["karaoke"] = json!(true);
+    }
+    // unticked: the style decides (gaming and variety have reactions on)
+    if p["reactions"] == true {
+        q["reactions"] = json!(true);
+    }
+    if let Some(f) = p["sfxFolder"].as_str().map(str::trim).filter(|f| !f.is_empty()) {
+        q["sfxFolder"] = json!(f.trim_matches('"'));
     }
     if p["hook"] == true {
         q["hook"] = json!(p["hookSeconds"].as_f64().unwrap_or(5.0).clamp(2.0, 15.0));

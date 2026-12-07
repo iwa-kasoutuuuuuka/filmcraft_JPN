@@ -23,11 +23,13 @@ Engine: `crates/engine/src/auto_edit.rs`. Dialog: `crates/ui-egui/src/panels/men
 | `sequence.makeHighlights` | Sequence ▸ Make Several Shorts… | the `count` (1–10) liveliest parts that do not overlap, each a sequence (and short) of its own, numbered in video order |
 | `sequence.addHook` | Sequence ▸ Add Opening Hook… | a copy of the liveliest `seconds` (2–15, not from the first tenth) at the very start; everything else moves later |
 | `sequence.addBroll` | Sequence ▸ Add B-roll Automatically… | cutaways (`items`, `media` or a `folder`) on a free video track: where the file name is said, the rest about `every` seconds |
+| `sequence.addReactions` | Sequence ▸ Add Reaction Effects… | at each shout / laugh / exclamation: a sound effect on an audio track, a Motion scale punch-in on the V1 clip and an emphasized caption (`sfx`, `zoom`, `zoomScale`, `emphasis`, `minGapSeconds`, `max`, `words`, `sfxFolder`, `dir`, `sfxDb`) |
 | `sequence.makeThumbnails` | Sequence ▸ Make Thumbnail Candidates… | the `count` (1–6) most striking frames that are not near each other, as PNGs with an optional big `title` |
 | `captions.styleBySpeaker` | Sequence ▸ Transcript ▸ Caption Colours by Speaker… | each speaker's captions in their own colour (`colors`) and, with two speakers, left and right (`sides`) |
 
 `crates/engine/src/highlights.rs` holds the jump-cut zoom, chapters, highlights and the hook;
-`crates/engine/src/finishing.rs` the B-roll, thumbnails and captions by speaker.
+`crates/engine/src/finishing.rs` the B-roll, thumbnails and captions by speaker;
+`crates/engine/src/reactions.rs` (and `reactions_sfx.rs`, the generated sounds) the reaction effects.
 
 ## Pipeline
 
@@ -65,6 +67,24 @@ that cannot run is listed in `skipped` while the rest still happens.
    is first said (`sunset.mov` at "sunset", `東京タワー.mov` at "東京 / タワー"); camera prefixes
    and numbers in names (`DJI_0042`, `IMG_`) are ignored. The others fill free places about every
    15 s, never in the first 2 s or the last second.
+   **Reactions** (`reactions`: `true`, `false` or an object of the `sequence.addReactions`
+   parameters; on by default in the game and variety styles; `sfxFolder`) — runs after the
+   captions exist and before the music: *moments* are found where the mix jumps well above its
+   running median (a shout, a laugh: at least 2.5 times it and about −26 dBFS) and where the
+   transcript has an exclamation or laughter (笑, www, ｗ, すごい, やばい, えっ, まじ, うそ, おお,
+   やった, wow, what, no way, lol, haha, yes, or any word ending in `!` / `！`; the lists are the
+   consts `LAUGH_WORDS`, `SURPRISE_WORDS`, `CHEER_WORDS`, and `words` adds more). A word and a
+   burst within a second are one, stronger moment; moments are at least `minGapSeconds` (4) apart
+   and at most `max` (one per 20 s, up to 100), the strongest kept. For each moment: **`sfx`** a
+   short sound on its own audio track, 12 dB down (`sfxDb`): from `sfxFolder` the file whose name
+   has a keyword of the kind (laugh / 笑, pop, whoosh, ding, boing, drum), else round-robin;
+   without a folder, original sounds (pop, whoosh, ding, boing, bass drop) made in code, written
+   as 48 kHz WAVE files into `dir`, else `reaction_sfx` beside the project, else the temp folder,
+   and reused from there; **`zoom`** Motion scale keyframes up to `zoomScale` % (115) in about
+   0.15 s, held 0.45 s, back in 0.15 s (clips with an animated scale are skipped); **`emphasis`**
+   the caption showing at the moment is flagged (`Caption.emphasis`) and drawn 1.25 times bigger in
+   the track's highlight colour, popping in. The result lists the moments (seconds, kind, word)
+   and what was added. One undo step, "Add Reaction Effects".
 6. **Look** (`look`: `true`, `false` or a Lumetri preset name) — the style's Lumetri preset on every
    video clip.
 7. **Music** (`music`: a file or a folder; `musicLufs`, `duck`, `beatSync`) — from a folder, the first
@@ -147,6 +167,8 @@ desktop app and fine-tune it.
   caption whose text is edited afterwards stops lighting up rather than lighting the wrong word.
 - Highlights, shorts and the hook are picked from loudness, talk and picture change, not from what
   is being said; check them, and move the in and out points if the moment is elsewhere.
+- Reaction moments come from loudness and from the words in the transcript; a laugh without a
+  word for it is only found when it is loud. Without a transcript only loud bursts count.
 - B-roll matching is by file name only; nothing looks at what is in the pictures.
 - Narration needs a running TTS engine (see [text-to-speech.md](text-to-speech.md)).
 - The styles are this project's own settings, not copies of any other product's presets.

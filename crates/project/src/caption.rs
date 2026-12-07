@@ -183,6 +183,10 @@ pub struct Caption {
     /// When each word is spoken (karaoke captions), in the order the words appear in `text`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<CaptionWord>,
+    /// Drawn emphasized (bigger, in the track's highlight colour, with a short pop-in): a reaction
+    /// moment such as a shout or a laugh.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub emphasis: bool,
 }
 
 /// A word of a caption and when it is spoken.
@@ -388,6 +392,7 @@ mod tests {
                 cue_id: None,
                 settings: String::new(),
                 words: Vec::new(),
+                emphasis: false,
             });
         }
         assert_eq!(t.caption_at(Tick(120)).unwrap().text, "c1");

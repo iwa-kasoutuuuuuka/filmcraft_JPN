@@ -467,6 +467,10 @@ fn auto_edit_dialog_params() {
         (q["karaoke"].clone(), q["speakerCaptions"].clone(), q["hook"].clone(), q["broll"].clone(), q["shorts"].clone(), q["thumbnails"].clone()),
         (json!(true), json!(false), json!(15.0), json!("D:/b roll"), json!(1.0), json!(4.0))
     );
+    // reactions: unticked is the style's choice, ticked is on; the sound folder is passed on
+    assert!(q.get("reactions").is_none() && q.get("sfxFolder").is_none(), "{q}");
+    let q = filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({"reactions": true, "sfxFolder": " \"D:/sfx\" "}));
+    assert_eq!((q["reactions"].clone(), q["sfxFolder"].clone()), (json!(true), json!("D:/sfx")));
     // Add B-roll: the folder, else the Project panel selection
     let b = filmcraft_ui_egui::panels::menu_dialogs::broll_params(
         &json!({"folder": "", "seconds": 0.0, "every": 15.0, "match": false}),
@@ -495,6 +499,7 @@ fn finishing_touch_dialogs() {
         ("sequence.makeHighlights", "makeHighlights", vec!["count", "seconds", "aspect.9:16", "captions"]),
         ("sequence.addHook", "addHook", vec!["seconds"]),
         ("sequence.addBroll", "addBroll", vec!["folder", "folder.browse", "seconds", "every", "match"]),
+        ("sequence.addReactions", "addReactions", vec!["sfx", "zoom", "zoomScale", "emphasis", "sfxFolder", "sfxFolder.browse"]),
         ("sequence.makeThumbnails", "makeThumbnails", vec!["count", "title", "titleColor"]),
     ] {
         assert_eq!(d.menu(cmd)["dialog"], pre);
@@ -522,6 +527,14 @@ fn finishing_touch_dialogs() {
     let grown = d.app().session.active_sequence().unwrap().duration() - dur0;
     assert!((grown.seconds() - 2.0).abs() < 0.1, "{}", grown.seconds());
     assert_eq!(d.app().session.history.undo.len(), undo0 + 1);
+
+    // Add Reaction Effects: the dialog runs the command (no moment in a silent demo clip is fine)
+    let undo0 = d.app().session.history.undo.len();
+    d.menu("sequence.addReactions");
+    d.ok("ui.set", json!({"menuDialog": {"sfx": false, "zoomScale": 130.0}}));
+    d.click("addReactions.ok");
+    assert!(!d.dialog_open(), "{:?}", d.app().ui.status);
+    assert!(d.app().session.history.undo.len() <= undo0 + 1);
 
     // Caption Colours by Speaker is there once the sequence has captions
     d.app().session.execute("captions.newTrack", json!({})).unwrap();

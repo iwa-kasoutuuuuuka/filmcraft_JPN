@@ -48,6 +48,8 @@ pub mod project_manager;
 pub mod project_panel;
 pub mod project_tools;
 pub mod proxies;
+pub mod reactions;
+pub mod reactions_sfx;
 pub mod relink;
 pub mod remix;
 pub mod restore;
@@ -1109,6 +1111,8 @@ mod project_manager_tests;
 mod project_panel_tests;
 #[cfg(test)]
 mod proxies_tests;
+#[cfg(test)]
+mod reactions_tests;
 #[cfg(test)]
 mod relink_tests;
 #[cfg(test)]

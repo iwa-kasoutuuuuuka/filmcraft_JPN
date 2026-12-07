@@ -782,6 +782,7 @@ pub fn blocks_to_captions(blocks: &[CaptionBlock], words: &[SeqWord], ctx: &mut 
                 .take(filmcraft_project::MAX_CAPTION_WORDS)
                 .map(|w| filmcraft_project::CaptionWord { at: (w.start - b.start).max(Tick::ZERO), text: w.text.trim().to_string() })
                 .collect(),
+            emphasis: false,
         })
         .collect()
 }

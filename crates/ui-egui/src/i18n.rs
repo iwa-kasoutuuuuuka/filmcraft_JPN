@@ -353,6 +353,7 @@ fn tr_ja(s: &str) -> &str {
         "Make Several Shorts…" => "ショートをまとめて作成…",
         "Add Opening Hook…" => "冒頭フックを追加…",
         "Add B-roll Automatically…" => "B ロールを自動で追加…",
+        "Add Reaction Effects…" => "リアクション演出を追加…",
         "Make Thumbnail Candidates…" => "サムネイル候補を作成…",
         "Caption Colours by Speaker…" => "話者ごとに字幕の色を分ける…",
         "Auto Edit Styles" => "自動編集のスタイル",
@@ -1882,6 +1883,16 @@ fn tr_ui_ja(s: &str) -> &str {
         "Make Several Shorts" => "ショートをまとめて作成",
         "Add Opening Hook" => "冒頭フックを追加",
         "Add B-roll Automatically" => "B ロールを自動で追加",
+        "Add Reaction Effects" => "リアクション演出を追加",
+        "Sound effect" => "効果音",
+        "Punch-in zoom" => "パンチインズーム",
+        "Zoom to:" => "ズーム倍率:",
+        "Emphasized caption" => "強調字幕",
+        "Sound effects (folder):" => "効果音（フォルダー）:",
+        "Reaction effects (sound effects, zoom, emphasized captions)" => "リアクション演出（効果音・ズーム・強調字幕）",
+        "Where somebody shouts or laughs (loud bursts, exclamations in the transcript): a sound, a quick zoom and a bigger caption. Without a folder the sounds are made by the editor." => {
+            "叫び声や笑い声（大きな音の山、文字起こしの感嘆語）の場所に、効果音・素早いズーム・大きな字幕を付けます。フォルダーを指定しない場合は、効果音をエディター内で作ります。"
+        }
         "Make Thumbnail Candidates" => "サムネイル候補を作成",
         "Caption Colours by Speaker" => "話者ごとに字幕の色を分ける",
         "Light up the spoken word (karaoke captions)" => "しゃべっている単語を光らせる（カラオケ字幕）",

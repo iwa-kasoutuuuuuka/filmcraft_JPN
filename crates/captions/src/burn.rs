@@ -139,6 +139,27 @@ fn locate_word(lines: &[String], words: &[CaptionWord], k: usize) -> Option<(usi
     None
 }
 
+/// How much bigger an emphasized caption (a reaction moment) is drawn.
+pub const EMPHASIS_SIZE: f32 = 1.25;
+/// Seconds an emphasized caption takes to pop in.
+const EMPHASIS_POP_SECONDS: f64 = 0.18;
+
+/// The size factor of `c` at timeline time `t`: 1 for a plain caption; for an emphasized one
+/// [`EMPHASIS_SIZE`], popping in from smaller with a little overshoot during its first moments
+/// (`t` of `None`: the settled size).
+pub fn emphasis_scale(c: &Caption, t: Option<Tick>) -> f32 {
+    if !c.emphasis {
+        return 1.0;
+    }
+    let pop = t
+        .map(|t| t.0.saturating_sub(c.start.0))
+        .filter(|rel| *rel >= 0)
+        .map(|rel| rel as f64 / filmcraft_time::TICKS_PER_SECOND as f64 / EMPHASIS_POP_SECONDS)
+        .filter(|u| *u < 1.0)
+        .map_or(1.0, |u| 0.7 + 0.3 * u + 0.15 * (std::f64::consts::PI * u).sin());
+    EMPHASIS_SIZE * pop as f32
+}
+
 /// Lay out and rasterise one caption for a `w`×`h` frame.
 pub fn render_caption(c: &Caption, style: &CaptionStyle, w: usize, h: usize) -> Option<Overlay> {
     render_caption_at(c, style, w, h, None)
@@ -151,7 +172,7 @@ pub fn render_caption_at(c: &Caption, style: &CaptionStyle, w: usize, h: usize, 
         return None;
     }
     let scale = h as f32 / 1080.0;
-    let px = (style.size * scale).max(4.0);
+    let px = (style.size * scale * emphasis_scale(c, t)).max(4.0);
     let max_w = w as f32 * 0.9;
     let mut lines: Vec<String> = Vec::new();
     // (speaker names are metadata; like Premiere, they are not burned in)
@@ -232,7 +253,8 @@ pub fn render_caption_at(c: &Caption, style: &CaptionStyle, w: usize, h: usize, 
         }
     }
     let stroke = if outline > 0.0 { dilate(&cover, ow, oh, outline) } else { Vec::new() };
-    let (tc, bc, oc, hc) = (lin(style.color), lin(style.background_color), lin(style.outline_color), lin(style.highlight_color));
+    let text_color = if c.emphasis { style.highlight_color } else { style.color };
+    let (tc, bc, oc, hc) = (lin(text_color), lin(style.background_color), lin(style.outline_color), lin(style.highlight_color));
     let mut out = vec![0.0f32; ow * oh * 4];
     for j in 0..ow * oh {
         let mut p = [0.0f32; 4];
@@ -319,6 +341,7 @@ mod tests {
             cue_id: None,
             settings: String::new(),
             words: Vec::new(),
+            emphasis: false,
         }
     }
 
@@ -403,6 +426,33 @@ mod tests {
         assert!(second[0] > 0.9 && second[1] > 0.7 && second[2] < 0.2, "{second:?}");
         assert_eq!(t.style.text_color(&["Ann", "Bo"], None), t.style.color);
         assert_eq!(t.style.text_color(&["Ann", "Bo"], Some("nobody")), t.style.color);
+    }
+
+    /// An emphasized caption is bigger (more text pixels), drawn in the highlight colour and
+    /// pops in from smaller; after the pop it settles at 1.25 times the size.
+    #[test]
+    fn emphasized_caption_is_bigger_and_highlighted() {
+        let st = CaptionStyle { background: false, ..Default::default() };
+        let covered = |o: &Overlay| o.px.chunks(4).map(|p| p[3]).sum::<f32>();
+        let mut c = cap("Wow");
+        let plain = render_caption_at(&c, &st, 1280, 720, Some(Tick(filmcraft_time::TICKS_PER_SECOND))).unwrap();
+        c.emphasis = true;
+        c.duration = Tick(10 * filmcraft_time::TICKS_PER_SECOND);
+        let late = render_caption_at(&c, &st, 1280, 720, Some(Tick(filmcraft_time::TICKS_PER_SECOND))).unwrap();
+        let early = render_caption_at(&c, &st, 1280, 720, Some(Tick(filmcraft_time::TICKS_PER_SECOND / 100))).unwrap();
+        assert!(covered(&late) > covered(&plain) * 1.3, "{} vs {}", covered(&late), covered(&plain));
+        assert!(covered(&early) < covered(&late), "pops in from smaller");
+        assert_eq!(emphasis_scale(&c, None), EMPHASIS_SIZE);
+        assert_eq!(emphasis_scale(&cap("x"), None), 1.0);
+        // the highlight colour (yellow: blue low) instead of the text colour (white)
+        let tone = |o: &Overlay| {
+            let p = o.px.chunks(4).max_by(|a, b| a[3].total_cmp(&b[3])).unwrap().to_vec();
+            (p[0], p[2])
+        };
+        let (r, b) = tone(&late);
+        assert!(r > 0.9 && b < 0.2, "{r} {b}");
+        let (_, b) = tone(&plain);
+        assert!(b > 0.9, "{b}");
     }
 
     /// Columns (x in the overlay) holding pixels of `colour`-ish text: red high, green low.
