@@ -26,6 +26,9 @@
 //!    the talk, gaming, variety and unboxing styles also push every other piece of a jump-cut run
 //!    in a little (`zoomCuts`, `sequence.zoomJumpCuts`);
 //! 6. **look**: a Lumetri preset on every video clip;
+//!    **reactions** (the game and variety styles; `reactions`: true, false or an object, `sfxFolder`):
+//!    sound effects, a punch-in and emphasized captions at the shouts and laughs
+//!    (`sequence.addReactions`), after the captions exist and before the music;
 //! 7. **music**: a file, or a folder to pick from (a file whose name has one of the style's
 //!    keywords first), on its own audio track for the whole sequence: remixed to the length when
 //!    it is longer (or shorter), else looped; faded out; Essential Sound types set (dialogue and
@@ -116,6 +119,8 @@ pub struct Style {
     pub karaoke: bool,
     /// Cut abandoned takes (a phrase said again, a restarted sentence) from the transcript.
     pub retakes: bool,
+    /// Reaction effects (sound effects, punch-in zoom, emphasized captions) at the funny / loud moments.
+    pub reactions: bool,
     /// File name words that make a music file fit this style.
     pub music_keywords: &'static [&'static str],
 }
@@ -143,6 +148,7 @@ pub const STYLES: [Style; 6] = [
         zoom: Some(110.0),
         karaoke: false,
         retakes: true,
+        reactions: false,
         music_keywords: &["talk", "vlog", "chill", "lofi", "トーク"],
     },
     Style {
@@ -166,6 +172,7 @@ pub const STYLES: [Style; 6] = [
         zoom: Some(115.0),
         karaoke: true,
         retakes: true,
+        reactions: true,
         music_keywords: &["game", "gaming", "edm", "electro", "ゲーム"],
     },
     Style {
@@ -189,6 +196,7 @@ pub const STYLES: [Style; 6] = [
         zoom: Some(120.0),
         karaoke: true,
         retakes: true,
+        reactions: true,
         music_keywords: &["variety", "pop", "funny", "comedy", "バラエティ"],
     },
     Style {
@@ -212,6 +220,7 @@ pub const STYLES: [Style; 6] = [
         zoom: None,
         karaoke: false,
         retakes: false,
+        reactions: false,
         music_keywords: &["cooking", "kitchen", "acoustic", "jazz", "料理"],
     },
     Style {
@@ -235,6 +244,7 @@ pub const STYLES: [Style; 6] = [
         zoom: None,
         karaoke: false,
         retakes: false,
+        reactions: false,
         music_keywords: &["travel", "cinematic", "upbeat", "adventure", "旅"],
     },
     Style {
@@ -258,6 +268,7 @@ pub const STYLES: [Style; 6] = [
         zoom: Some(108.0),
         karaoke: true,
         retakes: true,
+        reactions: false,
         music_keywords: &["unboxing", "review", "tech", "corporate", "開封"],
     },
 ];
@@ -280,6 +291,7 @@ fn style_json(s: &Style) -> Value {
         "zoomCuts": s.zoom,
         "karaoke": s.karaoke,
         "retakes": s.retakes,
+        "reactions": s.reactions,
         "musicKeywords": s.music_keywords,
     })
 }
@@ -291,7 +303,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
             label: "Auto Edit…",
             menu: &["Sequence"],
             shortcut: None,
-            params: r#"{"media":[path]?,"items":[id]?,"order":"captured"|"name"|"given"="captured","style":"talk"|"game"|"variety"|"cooking"|"travel"|"unboxing"="talk","name":str?,"removeSilence":bool=true,"thresholdDb":f64?,"minSeconds":f64?,"keepSeconds":f64?,"transcribe":bool=true,"language":"auto"|"ja"|"zh"|"en"|ISO 639-1?,"removeFillers":bool?,"retakes":bool?,"multicam":bool=false,"multicamBy":"auto"|"audio"|"speaker"="auto","multicamSync":"auto"|"audio"|"timecode"|"in"="auto","wideCamera":0..16?,"speakers":{"name":camera}?,"captions":bool=true,"transitions":bool=true,"look":bool|"<Lumetri preset>"=true,"music":path|folder?,"musicLufs":f64?,"duck":bool=true,"beatSync":bool?,"narration":str?,"voice":str?,"zoomCuts":bool|f64?,"chapters":bool|path=false,"highlight":bool|15..180=false,"shorts":bool|1..10=false,"hook":bool|2..15=false,"broll":folder|path|[path]?,"karaoke":bool?,"speakerCaptions":bool=true,"thumbnails":bool|1..6=false,"vertical":false|"9:16"|"1:1"|"4:5"=false,"cover":bool|path?,"coverTitle":str?,"project":path?}"#,
+            params: r#"{"media":[path]?,"items":[id]?,"order":"captured"|"name"|"given"="captured","style":"talk"|"game"|"variety"|"cooking"|"travel"|"unboxing"="talk","name":str?,"removeSilence":bool=true,"thresholdDb":f64?,"minSeconds":f64?,"keepSeconds":f64?,"transcribe":bool=true,"language":"auto"|"ja"|"zh"|"en"|ISO 639-1?,"removeFillers":bool?,"retakes":bool?,"multicam":bool=false,"multicamBy":"auto"|"audio"|"speaker"="auto","multicamSync":"auto"|"audio"|"timecode"|"in"="auto","wideCamera":0..16?,"speakers":{"name":camera}?,"captions":bool=true,"transitions":bool=true,"look":bool|"<Lumetri preset>"=true,"music":path|folder?,"musicLufs":f64?,"duck":bool=true,"beatSync":bool?,"narration":str?,"voice":str?,"zoomCuts":bool|f64?,"chapters":bool|path=false,"highlight":bool|15..180=false,"shorts":bool|1..10=false,"hook":bool|2..15=false,"broll":folder|path|[path]?,"karaoke":bool?,"reactions":bool|{sfx,zoom,emphasis,zoomScale,minGapSeconds,max,words,dir,sfxDb}?,"sfxFolder":folder?,"speakerCaptions":bool=true,"thumbnails":bool|1..6=false,"vertical":false|"9:16"|"1:1"|"4:5"=false,"cover":bool|path?,"coverTitle":str?,"project":path?}"#,
             enabled: always,
             run: auto_edit,
             journal: true,
@@ -643,6 +655,27 @@ fn auto_edit(s: &mut Session, p: &Value) -> Result<Value> {
         ),
     };
     let karaoke = flag(p, "karaoke", st.karaoke)?;
+    let sfx_folder = match p.get("sfxFolder") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(f)) => Some(f.trim().to_string()).filter(|f| !f.is_empty()),
+        Some(_) => return Err(bad(CMD, "`sfxFolder` must be a folder path")),
+    };
+    // reaction effects: true / false, or an object with the sequence.addReactions parameters
+    let reactions: Option<Value> = match p.get("reactions") {
+        None | Some(Value::Null) => st.reactions.then(|| json!({})),
+        Some(Value::Bool(b)) => b.then(|| json!({})),
+        Some(v @ Value::Object(_)) => Some(v.clone()),
+        Some(_) => return Err(bad(CMD, "`reactions` must be true, false or an object of reaction settings")),
+    }
+    .map(|mut v| {
+        if let (Some(f), Some(o)) = (&sfx_folder, v.as_object_mut()) {
+            o.entry("sfxFolder").or_insert_with(|| json!(f));
+        }
+        v
+    });
+    if let Some(r) = &reactions {
+        crate::reactions::parse(r, CMD)?;
+    }
     let speaker_captions = flag(p, "speakerCaptions", true)?;
     let hook: Option<f64> = match p.get("hook") {
         None | Some(Value::Null) | Some(Value::Bool(false)) => None,
@@ -890,9 +923,23 @@ fn auto_edit(s: &mut Session, p: &Value) -> Result<Value> {
             }
         }
 
+        // 6b. reaction effects: sounds, punch-ins and emphasized captions where somebody reacts
+        let mut reaction_sfx: Vec<u64> = Vec::new();
+        if let Some(q) = &reactions {
+            match s.execute("sequence.addReactions", q.clone()) {
+                Ok(r) if r["moments"].as_array().is_some_and(|m| !m.is_empty()) => {
+                    reaction_sfx.extend(r["moments"].as_array().into_iter().flatten().filter_map(|m| m["sfx"]["clip"].as_u64()));
+                    steps.push(json!({"step": "reactions", "moments": r["moments"].as_array().map(Vec::len), "added": r["added"]}));
+                }
+                Ok(_) => {}
+                Err(e) => skipped.push(format!("reactions: {e}")),
+            }
+        }
+
         // 7. music
         if let Some(music) = str_p(p, "music").filter(|m| !m.is_empty()) {
-            let dialogue = all_clips(s, false);
+            // the reaction sounds are not dialogue: they keep their own level
+            let dialogue: Vec<u64> = all_clips(s, false).into_iter().filter(|c| !reaction_sfx.contains(c)).collect();
             match pick_music(s, music, st).map_err(EngineError::Other).and_then(|path| add_music(s, &path, &mut steps)) {
                 Ok(music_clips) => {
                     if beat_sync && v1_clips(s).len() > 1 {
