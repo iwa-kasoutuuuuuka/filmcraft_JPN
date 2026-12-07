@@ -408,6 +408,8 @@ fn auto_edit_dialog() {
         "autoEdit.thumbnails",
         "autoEdit.karaoke",
         "autoEdit.speakerCaptions",
+        "autoEdit.retakes",
+        "autoEdit.multicam",
         "autoEdit.ok",
         "autoEdit.cancel",
     ] {
@@ -467,6 +469,11 @@ fn auto_edit_dialog_params() {
         (q["karaoke"].clone(), q["speakerCaptions"].clone(), q["hook"].clone(), q["broll"].clone(), q["shorts"].clone(), q["thumbnails"].clone()),
         (json!(true), json!(false), json!(15.0), json!("D:/b roll"), json!(1.0), json!(4.0))
     );
+    // retakes: ticked is the style's choice, unticked turns them off; multicam only when ticked
+    let q = filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({"retakes": true, "multicam": false}));
+    assert!(q.get("retakes").is_none() && q.get("multicam").is_none(), "{q}");
+    let q = filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({"retakes": false, "multicam": true}));
+    assert_eq!((q["retakes"].clone(), q["multicam"].clone()), (json!(false), json!(true)));
     // Add B-roll: the folder, else the Project panel selection
     let b = filmcraft_ui_egui::panels::menu_dialogs::broll_params(
         &json!({"folder": "", "seconds": 0.0, "every": 15.0, "match": false}),

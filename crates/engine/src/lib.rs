@@ -15,6 +15,7 @@ pub mod agent_project;
 pub mod anime;
 pub mod audio_plugins;
 pub mod auto_edit;
+pub mod auto_edit_multicam;
 pub mod autosave;
 pub mod autoswitch;
 pub mod captions;
@@ -38,6 +39,7 @@ pub mod media_browser;
 pub mod media_pool;
 pub mod mixer;
 pub mod multicam;
+pub mod multicam_speech;
 pub mod narration;
 pub mod narration_credits;
 pub mod panels;
@@ -1091,6 +1093,8 @@ mod media_browser_tests;
 mod media_test_util;
 #[cfg(test)]
 mod mixer_tests;
+#[cfg(test)]
+mod multicam_speech_tests;
 #[cfg(test)]
 mod multicam_tests;
 #[cfg(test)]

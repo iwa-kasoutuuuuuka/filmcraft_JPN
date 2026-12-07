@@ -368,12 +368,17 @@ pub fn find_repeat_takes(words: &[SeqWord], opts: &RepeatOptions) -> Vec<RepeatT
                 (!n.is_empty() && !fillers.contains(&filler_form(&w.text))).then_some((i, n))
             })
             .collect();
-        // how many tokens from `j` spell `target` (case-folded words concatenated)
-        let spelled = |j: usize, target: &str| -> Option<usize> {
+        // how many tokens from `j` spell `target` (case-folded words concatenated). With
+        // `over`, the last token may run on past the target: an abandoned fragment of a
+        // Japanese phrase ("今日は") that is the start of the restart ("今日は京都に").
+        let spelled = |j: usize, target: &str, over: bool| -> Option<usize> {
             let mut acc = String::new();
             for (k, (_, t)) in toks.get(j..)?.iter().enumerate().take(max_words.saturating_mul(4)) {
                 acc.push_str(t);
                 if acc == target {
+                    return Some(k + 1);
+                }
+                if over && acc.len() > target.len() && acc.starts_with(target) {
                     return Some(k + 1);
                 }
                 if !target.starts_with(acc.as_str()) {
@@ -398,7 +403,9 @@ pub fn find_repeat_takes(words: &[SeqWord], opts: &RepeatOptions) -> Vec<RepeatT
                     continue;
                 }
                 let first = i + n;
-                if let Some((j, m)) = (first..=first + repeat_slack(n)).find_map(|j| spelled(j, &target).map(|m| (j, m))) {
+                // Japanese has no spaces, so a fragment may be a prefix of the next word
+                let over = chars >= 2 && !target.is_ascii();
+                if let Some((j, m)) = (first..=first + repeat_slack(n)).find_map(|j| spelled(j, &target, over).map(|m| (j, m))) {
                     hit = Some((j, m));
                     break;
                 }

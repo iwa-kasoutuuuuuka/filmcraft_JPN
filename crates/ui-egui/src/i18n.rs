@@ -1885,6 +1885,8 @@ fn tr_ui_ja(s: &str) -> &str {
         "Make Thumbnail Candidates" => "サムネイル候補を作成",
         "Caption Colours by Speaker" => "話者ごとに字幕の色を分ける",
         "Light up the spoken word (karaoke captions)" => "しゃべっている単語を光らせる（カラオケ字幕）",
+        "Cut retakes (a phrase said again; the last take stays)" => "言い直し・取り直しをカット（最後のテイクを残す）",
+        "The media are several cameras recorded at the same time" => "素材は同時に撮った複数カメラ",
         "A colour and side for each speaker" => "話者ごとに色と左右を分ける",
         "Opening hook (the best moment first)" => "冒頭フック（いちばんの見どころを最初に）",
         "Hook length:" => "フックの長さ:",

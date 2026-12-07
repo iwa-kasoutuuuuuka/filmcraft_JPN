@@ -386,6 +386,7 @@ fn defaults(app: &mut FilmcraftApp, cmd: &str, id: &str) -> Result<(Value, Value
                 json!({"mediaText": "", "items": items, "style": "talk", "order": "captured", "removeSilence": true, "transcribe": true, "language": "auto",
                        "captions": true, "transitions": true, "look": true, "music": "", "duck": true, "narration": "", "vertical": "off", "cover": false, "coverTitle": "",
                        "zoomCuts": true, "chapters": false, "highlight": false, "highlightSeconds": 45.0, "karaoke": false, "speakerCaptions": true,
+                       "retakes": true, "multicam": false,
                        "hook": false, "hookSeconds": 5.0, "broll": "", "shorts": false, "shortsCount": 3.0, "thumbnails": false, "thumbnailsCount": 3.0}),
                 json!({"names": names}),
             )
@@ -850,6 +851,7 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                         browse = Some("mediaText".into());
                     }
                     radios(ui, &mut elems, pre, p, "order", "Order:", &[("captured", "Shooting time"), ("name", "File name"), ("given", "As listed")]);
+                    check(ui, &mut elems, pre, p, "multicam", "The media are several cameras recorded at the same time");
                     ui.separator();
                     radios(
                         ui,
@@ -862,6 +864,7 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                     );
                     check(ui, &mut elems, pre, p, "removeSilence", "Cut pauses (jump cuts)");
                     check(ui, &mut elems, pre, p, "transcribe", "Transcribe the speech");
+                    check(ui, &mut elems, pre, p, "retakes", "Cut retakes (a phrase said again; the last take stays)");
                     let langs = pairs(&["auto", "ja", "zh", "en", "ko", "es", "fr", "de"]);
                     combo(ui, &mut elems, "autoEdit.language", "Language:", &mut p["language"], &langs);
                     check(ui, &mut elems, pre, p, "captions", "Add captions");
@@ -1371,6 +1374,14 @@ pub fn auto_edit_params(p: &Value) -> Value {
     // unticked: the style decides (gaming, variety and unboxing light up the words)
     if p["karaoke"] == true {
         q["karaoke"] = json!(true);
+    }
+    // ticked: the style decides (cooking and travel keep their takes); unticked turns it off
+    if p["retakes"] == false {
+        q["retakes"] = json!(false);
+    }
+    // the media are simultaneous cameras of one recording
+    if p["multicam"] == true {
+        q["multicam"] = json!(true);
     }
     if p["hook"] == true {
         q["hook"] = json!(p["hookSeconds"].as_f64().unwrap_or(5.0).clamp(2.0, 15.0));

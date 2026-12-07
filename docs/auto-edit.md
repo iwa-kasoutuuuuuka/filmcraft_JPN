@@ -41,6 +41,23 @@ that cannot run is listed in `skipped` while the rest still happens.
    other on V1/A1 of a new sequence sized like the first clip.
 2. **Transcribe** (`transcribe`, `language`) — `transcript.generate` when a speech model is
    installed and the clips have no transcript yet. Styles that cut tightly also drop filler words.
+   **Retakes** (`retakes`; on for the talk, gaming, variety and unboxing styles, off for cooking
+   and travel) — right after transcription `transcript.removeRepeats` cuts abandoned takes: a
+   phrase said again ("the the plan"), a sentence started, dropped and restarted ("今日は、えーと、
+   今日は京都に…"), and a fragment that is the start of the next phrase ("今日は" then
+   "今日は京都に"; Japanese has no spaces, so words are compared by normalised spelling). The last
+   take stays. Without a transcript it is listed in `skipped`.
+   **Several cameras** (`multicam: true`) — the media are simultaneous angles of ONE recording
+   (the order given is the camera order, camera 1 first): they are synced by audio, else by
+   timecode (`multicamSync`: `auto`, `audio`, `timecode` or `in`), made into one multi-camera clip
+   (`clip.createMulticam`) in a new sequence, and the first camera with audio is transcribed for
+   it. `multicam.autoSwitch` then cuts the angles: `multicamBy: "audio"` by each camera's own
+   microphone, `"speaker"` by the transcript's speakers for cameras that share one microphone
+   (the first speaker is camera 1, and so on; `speakers: {"name": camera}` overrides;
+   `wideCamera` shows when both talk or nobody does), `"auto"` (default) by speaker when the
+   transcript has two or more speakers, else by audio. The rest of the pipeline (retakes, pauses,
+   captions, …) runs on that clip. `multicam.autoSwitch {by: "speaker"}` also works on its own on
+   a multi-camera clip whose cameras have a transcript.
 3. **Cut pauses** (`removeSilence`, `thresholdDb`, `minSeconds`, `keepSeconds`) —
    `sequence.removeSilence` with the style's values: jump cuts on frame boundaries. Clips without
    sound (footage shot muted, stills, titles) are picture, not pauses, and stay whole.

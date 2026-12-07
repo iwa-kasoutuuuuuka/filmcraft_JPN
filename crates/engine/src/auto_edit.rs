@@ -45,6 +45,16 @@
 //! lays cutaways over the talk (`sequence.addBroll`); `shorts` makes that many highlight shorts
 //! that do not overlap (`sequence.makeHighlights`).
 //!
+//! `retakes` (the style's choice by default: on for talk, gaming, variety and unboxing) cuts the
+//! abandoned takes from the transcript right after transcription (`transcript.removeRepeats`: a
+//! phrase said again, a sentence started, dropped and restarted; the last take stays), before the
+//! pauses are cut; without a transcript it is listed in `skipped`.
+//!
+//! `multicam: true` means the media are simultaneous camera angles of ONE recording: they are synced
+//! (by audio, else timecode), made into one multi-camera clip, cut between the angles
+//! (`multicam.autoSwitch`: by each camera's microphone or, for one shared microphone, by the
+//! transcript's speakers) and the rest of the pipeline runs on that: see [`crate::auto_edit_multicam`].
+//!
 //! `project: "path.fcproj"` saves the project afterwards.
 //!
 //! The styles (game, variety, cooking, travel, unboxing, talk) differ in how tight the cuts are,
@@ -104,6 +114,8 @@ pub struct Style {
     pub zoom: Option<f64>,
     /// Karaoke captions: the word being spoken lights up.
     pub karaoke: bool,
+    /// Cut abandoned takes (a phrase said again, a restarted sentence) from the transcript.
+    pub retakes: bool,
     /// File name words that make a music file fit this style.
     pub music_keywords: &'static [&'static str],
 }
@@ -130,6 +142,7 @@ pub const STYLES: [Style; 6] = [
         beat_sync: false,
         zoom: Some(110.0),
         karaoke: false,
+        retakes: true,
         music_keywords: &["talk", "vlog", "chill", "lofi", "トーク"],
     },
     Style {
@@ -152,6 +165,7 @@ pub const STYLES: [Style; 6] = [
         beat_sync: false,
         zoom: Some(115.0),
         karaoke: true,
+        retakes: true,
         music_keywords: &["game", "gaming", "edm", "electro", "ゲーム"],
     },
     Style {
@@ -174,6 +188,7 @@ pub const STYLES: [Style; 6] = [
         beat_sync: false,
         zoom: Some(120.0),
         karaoke: true,
+        retakes: true,
         music_keywords: &["variety", "pop", "funny", "comedy", "バラエティ"],
     },
     Style {
@@ -196,6 +211,7 @@ pub const STYLES: [Style; 6] = [
         beat_sync: false,
         zoom: None,
         karaoke: false,
+        retakes: false,
         music_keywords: &["cooking", "kitchen", "acoustic", "jazz", "料理"],
     },
     Style {
@@ -218,6 +234,7 @@ pub const STYLES: [Style; 6] = [
         beat_sync: true,
         zoom: None,
         karaoke: false,
+        retakes: false,
         music_keywords: &["travel", "cinematic", "upbeat", "adventure", "旅"],
     },
     Style {
@@ -240,6 +257,7 @@ pub const STYLES: [Style; 6] = [
         beat_sync: false,
         zoom: Some(108.0),
         karaoke: true,
+        retakes: true,
         music_keywords: &["unboxing", "review", "tech", "corporate", "開封"],
     },
 ];
@@ -261,6 +279,7 @@ fn style_json(s: &Style) -> Value {
         "beatSync": s.beat_sync,
         "zoomCuts": s.zoom,
         "karaoke": s.karaoke,
+        "retakes": s.retakes,
         "musicKeywords": s.music_keywords,
     })
 }
@@ -272,7 +291,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
             label: "Auto Edit…",
             menu: &["Sequence"],
             shortcut: None,
-            params: r#"{"media":[path]?,"items":[id]?,"order":"captured"|"name"|"given"="captured","style":"talk"|"game"|"variety"|"cooking"|"travel"|"unboxing"="talk","name":str?,"removeSilence":bool=true,"thresholdDb":f64?,"minSeconds":f64?,"keepSeconds":f64?,"transcribe":bool=true,"language":"auto"|"ja"|"zh"|"en"|ISO 639-1?,"removeFillers":bool?,"captions":bool=true,"transitions":bool=true,"look":bool|"<Lumetri preset>"=true,"music":path|folder?,"musicLufs":f64?,"duck":bool=true,"beatSync":bool?,"narration":str?,"voice":str?,"zoomCuts":bool|f64?,"chapters":bool|path=false,"highlight":bool|15..180=false,"shorts":bool|1..10=false,"hook":bool|2..15=false,"broll":folder|path|[path]?,"karaoke":bool?,"speakerCaptions":bool=true,"thumbnails":bool|1..6=false,"vertical":false|"9:16"|"1:1"|"4:5"=false,"cover":bool|path?,"coverTitle":str?,"project":path?}"#,
+            params: r#"{"media":[path]?,"items":[id]?,"order":"captured"|"name"|"given"="captured","style":"talk"|"game"|"variety"|"cooking"|"travel"|"unboxing"="talk","name":str?,"removeSilence":bool=true,"thresholdDb":f64?,"minSeconds":f64?,"keepSeconds":f64?,"transcribe":bool=true,"language":"auto"|"ja"|"zh"|"en"|ISO 639-1?,"removeFillers":bool?,"retakes":bool?,"multicam":bool=false,"multicamBy":"auto"|"audio"|"speaker"="auto","multicamSync":"auto"|"audio"|"timecode"|"in"="auto","wideCamera":0..16?,"speakers":{"name":camera}?,"captions":bool=true,"transitions":bool=true,"look":bool|"<Lumetri preset>"=true,"music":path|folder?,"musicLufs":f64?,"duck":bool=true,"beatSync":bool?,"narration":str?,"voice":str?,"zoomCuts":bool|f64?,"chapters":bool|path=false,"highlight":bool|15..180=false,"shorts":bool|1..10=false,"hook":bool|2..15=false,"broll":folder|path|[path]?,"karaoke":bool?,"speakerCaptions":bool=true,"thumbnails":bool|1..6=false,"vertical":false|"9:16"|"1:1"|"4:5"=false,"cover":bool|path?,"coverTitle":str?,"project":path?}"#,
             enabled: always,
             run: auto_edit,
             journal: true,
@@ -573,6 +592,9 @@ fn auto_edit(s: &mut Session, p: &Value) -> Result<Value> {
     let (silence, transcribe, captions, transitions, duck) =
         (flag(p, "removeSilence", true)?, flag(p, "transcribe", true)?, flag(p, "captions", true)?, flag(p, "transitions", true)?, flag(p, "duck", true)?);
     let fillers = flag(p, "removeFillers", st.fillers)?;
+    let retakes = flag(p, "retakes", st.retakes)?;
+    let multicam = flag(p, "multicam", false)?;
+    crate::auto_edit_multicam::check_params(p)?;
     let beat_sync = flag(p, "beatSync", st.beat_sync)?;
     let look: Option<String> = match p.get("look") {
         None | Some(Value::Null) | Some(Value::Bool(true)) => st.look.map(str::to_string),
@@ -680,6 +702,11 @@ fn auto_edit(s: &mut Session, p: &Value) -> Result<Value> {
         if items.is_empty() {
             return Err(bad(CMD, "none of the media could be imported as video or audio"));
         }
+        if multicam && items.len() < 2 {
+            return Err(bad(CMD, "`multicam` needs at least two media (the camera angles)"));
+        }
+        // simultaneous cameras keep the order given (camera 1 first) unless sorted by name
+        let order = if multicam && order == "captured" { "given" } else { order };
         let mut info: Vec<(ItemId, String, Option<(i64, &'static str)>)> = items
             .iter()
             .map(|&i| {
@@ -695,9 +722,18 @@ fn auto_edit(s: &mut Session, p: &Value) -> Result<Value> {
             _ => {}
         }
         let ordered: Vec<u64> = info.iter().map(|x| x.0.0).collect();
-        let r = s.execute("file.newSequenceFromClip", json!({"items": ordered}))?;
-        let seq = r["sequence"].as_u64().map(ItemId).ok_or(EngineError::NoSequence)?;
         let name = str_p(p, "name").map(str::to_string).unwrap_or_else(|| format!("Auto Edit ({})", st.name));
+        // `multicam`: the media are angles of one recording, synced into one multi-camera clip
+        let mut mc_source: Option<ItemId> = None;
+        let r = if multicam {
+            let (seq, source, step) = crate::auto_edit_multicam::assemble(s, &ordered, p, &name)?;
+            mc_source = Some(source);
+            steps.push(step);
+            json!({"sequence": seq.0})
+        } else {
+            s.execute("file.newSequenceFromClip", json!({"items": ordered}))?
+        };
+        let seq = r["sequence"].as_u64().map(ItemId).ok_or(EngineError::NoSequence)?;
         let new_name = name.clone();
         s.edit("Rename", move |pr, _| {
             if let Some(it) = pr.item_mut(seq) {
@@ -717,7 +753,20 @@ fn auto_edit(s: &mut Session, p: &Value) -> Result<Value> {
         steps.push(json!({"step": "assemble", "sequence": seq.0, "clips": clips.len()}));
 
         // 2. transcribe
-        if transcribe {
+        if transcribe && let Some(source) = mc_source {
+            match crate::auto_edit_multicam::transcribe(s, source, str_p(p, "language").filter(|l| !l.is_empty())) {
+                Ok(step) => steps.extend(step),
+                Err(e) => skipped.push(format!("transcribe: {e}")),
+            }
+        }
+        // 2b. multi-camera: cut the angles (by each camera's audio, or by the transcript's speakers)
+        if let Some(source) = mc_source {
+            match crate::auto_edit_multicam::switch(s, source, p) {
+                Ok(step) => steps.push(step),
+                Err(e) => skipped.push(format!("multicam: {e}")),
+            }
+        }
+        if transcribe && mc_source.is_none() {
             let missing: Vec<u64> = items.iter().filter(|i| !s.project.transcripts.contains_key(i)).map(|i| i.0).collect();
             if !missing.is_empty() {
                 let mut q = json!({"items": missing});
@@ -735,6 +784,18 @@ fn auto_edit(s: &mut Session, p: &Value) -> Result<Value> {
             match s.execute("transcript.removeFillers", json!({})) {
                 Ok(r) => steps.push(json!({"step": "removeFillers", "result": r})),
                 Err(e) => skipped.push(format!("removeFillers: {e}")),
+            }
+        }
+
+        // 2c. retakes: an abandoned take (a phrase said again, a restarted sentence) is cut, the last one stays
+        if retakes {
+            if has_words(s) {
+                match s.execute("transcript.removeRepeats", json!({})) {
+                    Ok(r) => steps.push(json!({"step": "retakes", "removed": r["removed"], "seconds": r["seconds"]})),
+                    Err(e) => skipped.push(format!("retakes: {e}")),
+                }
+            } else {
+                skipped.push("retakes: no transcript (install a speech model, or bring one with transcript.set)".into());
             }
         }
 

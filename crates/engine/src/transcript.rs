@@ -253,7 +253,10 @@ fn translated_captions(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn set(s: &mut Session, p: &Value) -> Result<Value> {
     let item = u64_p(p, "item").map(ItemId).ok_or_else(|| bad("transcript.set", "`item` is required"))?;
-    let item = media_item(s, item).ok_or_else(|| bad("transcript.set", "no such media item"))?;
+    // a multi-camera source sequence may hold a transcript of its own (in the source's time)
+    let item = media_item(s, item)
+        .or_else(|| s.project.sequence(item).filter(|q| q.multicam.is_some()).map(|_| item))
+        .ok_or_else(|| bad("transcript.set", "no such media item"))?;
     let v = p.get("transcript").cloned().ok_or_else(|| bad("transcript.set", "`transcript` is required"))?;
     let mut t: Transcript = serde_json::from_value(v).map_err(|e| bad("transcript.set", e.to_string()))?;
     if t.source.is_empty() {
