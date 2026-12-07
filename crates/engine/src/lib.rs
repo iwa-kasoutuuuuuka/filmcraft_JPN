@@ -15,6 +15,7 @@ pub mod agent_project;
 pub mod anime;
 pub mod audio_plugins;
 pub mod auto_edit;
+pub mod auto_edit_presets;
 pub mod autosave;
 pub mod autoswitch;
 pub mod captions;
@@ -25,6 +26,7 @@ pub mod color;
 pub mod commands;
 pub mod creator;
 pub mod demo;
+pub mod end_screen;
 pub mod essential_sound;
 pub mod export_tools;
 pub mod finishing;
@@ -380,6 +382,8 @@ pub struct Session {
     pub autoswitch_jobs: Vec<autoswitch::PendingSwitch>,
     /// Effect presets (built-in + the user's, persisted in the data directory).
     pub presets: presets::PresetLibrary,
+    /// Saved Auto Edit settings (persisted in the data directory).
+    pub auto_edit_presets: auto_edit_presets::AutoEditPresets,
     /// Export presets (built-in + the user's, persisted in the data directory) and favourites.
     pub export_presets: export_tools::ExportPresetLibrary,
     /// The export queue (session state, not saved with the project).
@@ -502,6 +506,7 @@ impl Session {
             scene_jobs: Vec::new(),
             autoswitch_jobs: Vec::new(),
             presets: Default::default(),
+            auto_edit_presets: Default::default(),
             export_presets: Default::default(),
             export_queue: Default::default(),
             stepped: Vec::new(),
@@ -568,6 +573,7 @@ impl Session {
         self.media.set_use_proxies(self.prefs.media.enable_proxies);
         self.shortcuts.set_dir(&cfg.data_dir);
         self.presets.set_dir(&cfg.data_dir);
+        let _ = self.auto_edit_presets.set_dir(&cfg.data_dir);
         self.export_presets.set_dir(&cfg.data_dir);
         self.prefs_path = Some(prefs_path);
         self.data_dir = Some(cfg.data_dir.clone());
@@ -1054,6 +1060,8 @@ mod audio_effects_tests;
 #[cfg(test)]
 mod audio_plugins_tests;
 #[cfg(test)]
+mod auto_edit_presets_tests;
+#[cfg(test)]
 mod auto_edit_tests;
 #[cfg(test)]
 mod autosave_tests;
@@ -1069,6 +1077,8 @@ mod clip_ops_tests;
 mod color_tests;
 #[cfg(test)]
 mod creator_tests;
+#[cfg(test)]
+mod end_screen_tests;
 #[cfg(test)]
 mod essential_sound_tests;
 #[cfg(test)]

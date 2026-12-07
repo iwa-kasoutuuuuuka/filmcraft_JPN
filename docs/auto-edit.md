@@ -25,9 +25,12 @@ Engine: `crates/engine/src/auto_edit.rs`. Dialog: `crates/ui-egui/src/panels/men
 | `sequence.addBroll` | Sequence ▸ Add B-roll Automatically… | cutaways (`items`, `media` or a `folder`) on a free video track: where the file name is said, the rest about `every` seconds |
 | `sequence.makeThumbnails` | Sequence ▸ Make Thumbnail Candidates… | the `count` (1–6) most striking frames that are not near each other, as PNGs with an optional big `title` |
 | `captions.styleBySpeaker` | Sequence ▸ Transcript ▸ Caption Colours by Speaker… | each speaker's captions in their own colour (`colors`) and, with two speakers, left and right (`sides`) |
+| `sequence.addEndScreen` | Sequence ▸ Add End Screen | an end screen: `seconds` (5–20, default 10) after the end (or the last `seconds` with `extend: false`) with a blurred freeze of the last frame (`background` `blur`, `dark` or `color` + `color`), rounded placeholder boxes "次の動画" / "再生リスト" (`layout` `twoVideos`, `oneVideo`, `videoAndPlaylist`), a "チャンネル登録" circle (`subscribe`), the `title` on top, all fading in over 0.5 s; the music is lengthened under it; one undo step ("Add End Screen") |
+| `autoEdit.presets.list` / `.save` / `.delete` / `.rename` / `.export` / `.import` | (the Auto Edit dialog) | your saved Auto Edit settings ("my settings"): `save {name, params}`, `delete {name}`, `rename {name, newName}`, `export {path, names?}`, `import {path}` |
 
 `crates/engine/src/highlights.rs` holds the jump-cut zoom, chapters, highlights and the hook;
-`crates/engine/src/finishing.rs` the B-roll, thumbnails and captions by speaker.
+`crates/engine/src/finishing.rs` the B-roll, thumbnails and captions by speaker;
+`crates/engine/src/end_screen.rs` the end screen; `crates/engine/src/auto_edit_presets.rs` the saved settings.
 
 ## Pipeline
 
@@ -98,6 +101,28 @@ that cannot run is listed in `skipped` while the rest still happens.
     folder, with `coverTitle` in big yellow outlined letters (`titleColor`).
 
 `project: "path.fcproj"` saves the project afterwards.
+
+### End screen
+
+`endScreen: true` (or an object with the `sequence.addEndScreen` parameters, e.g. `{"seconds": 12,
+"layout": "oneVideo"}`) adds the end screen after the edit, after the colour look (so the
+graphics are not graded) and before the music, so the music covers it. The boxes are placeholders
+where the platform puts its end-screen elements: they are drawn as graphic layers (no pictures),
+sized and placed relative to the frame (elements in the lower two thirds and away from the
+edges; a 9:16 frame stacks them), so 4K and HD look the same. The dialog has a check box "終了画面を追加".
+
+### Saved settings ("my settings")
+
+The Auto Edit dialog has a drop-down of saved settings at the top: choosing one loads its values
+into the fields; "Save Settings…" (設定を保存…) stores the current fields under the name in the
+"Setting name" box; "Delete" (削除) removes the chosen one. Through the commands:
+`autoEdit.presets.save {name, params}` keeps only the known Auto Edit parameters (not `media`,
+`items`, `project` or `preset`: those belong to one video), at most 64 KiB each, 200 settings,
+names of 1–80 characters; a setting of the same name is replaced. `sequence.autoEdit {preset: "name", …}`
+takes the setting as its defaults and the parameters given with it win; an unknown name is an error.
+They persist in `<data dir>/auto-edit-presets.json`
+(`{"format": "filmcraft.auto-edit-presets", "version": 1, "presets": [{"name", "params"}]}`), and
+`.export` / `.import` move them between machines.
 
 ## Styles
 
