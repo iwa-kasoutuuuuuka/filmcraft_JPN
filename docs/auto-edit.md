@@ -29,14 +29,16 @@ Engine: `crates/engine/src/auto_edit.rs`. Dialog: `crates/ui-egui/src/panels/men
 | `captions.translate` | Sequence ▸ Transcript ▸ Translate Captions… | a caption track (`track`) translated into `language` as a new track named after the language ("English", "中文", "한국어"), same timings and style, no word timings; one undo step ("Translate Captions") |
 | `captions.translationSource` | — | the blocks of a track (`index`, `start`, `end`, `text`) for an agent to translate |
 | `captions.exportAll` | Sequence ▸ Transcript ▸ Export All Captions… | one `<sequence>.<lang>.srt` (or `.vtt`) per caption track in `dir` |
-
 | `export.forPlatforms` | File ▸ Export ▸ Export for Platforms… | one MP4 per `targets` entry (`youtube`, `shorts`, `tiktok`, `instagramReels`, `instagramFeed`, `x`; default YouTube and Shorts), named `<name> - <Platform>.mp4` in `dir` (beside the project, else beside the first clip), queued as jobs (`wait: true` runs them now) |
 | `sequence.writeDescription` | Sequence ▸ Write Video Description… | a UTF-8 text file (`path`; default `<sequence> description.txt`) with the title, a summary, the chapters, the music credits and hashtags |
+| `sequence.addEndScreen` | Sequence ▸ Add End Screen | an end screen: `seconds` (5–20, default 10) after the end (or the last `seconds` with `extend: false`) with a blurred freeze of the last frame (`background` `blur`, `dark` or `color` + `color`), rounded placeholder boxes "次の動画" / "再生リスト" (`layout` `twoVideos`, `oneVideo`, `videoAndPlaylist`), a "チャンネル登録" circle (`subscribe`), the `title` on top, all fading in over 0.5 s; the music is lengthened under it; one undo step ("Add End Screen") |
+| `autoEdit.presets.list` / `.save` / `.delete` / `.rename` / `.export` / `.import` | (the Auto Edit dialog) | your saved Auto Edit settings ("my settings"): `save {name, params}`, `delete {name}`, `rename {name, newName}`, `export {path, names?}`, `import {path}` |
 
 `crates/engine/src/highlights.rs` holds the jump-cut zoom, chapters, highlights and the hook;
 `crates/engine/src/finishing.rs` the B-roll, thumbnails and captions by speaker;
 `crates/engine/src/reactions.rs` (and `reactions_sfx.rs`, the generated sounds) the reaction effects.
-`crates/engine/src/publish.rs` the export per platform and the description.
+`crates/engine/src/publish.rs` the export per platform and the description;
+`crates/engine/src/end_screen.rs` the end screen; `crates/engine/src/auto_edit_presets.rs` the saved settings.
 
 ### Export for Platforms
 
@@ -195,6 +197,28 @@ that cannot run is listed in `skipped` while the rest still happens.
     the 9:16 targets. The files are queued as jobs (see `export` in the result).
 
 `project: "path.fcproj"` saves the project afterwards.
+
+### End screen
+
+`endScreen: true` (or an object with the `sequence.addEndScreen` parameters, e.g. `{"seconds": 12,
+"layout": "oneVideo"}`) adds the end screen after the edit, after the colour look (so the
+graphics are not graded) and before the music, so the music covers it. The boxes are placeholders
+where the platform puts its end-screen elements: they are drawn as graphic layers (no pictures),
+sized and placed relative to the frame (elements in the lower two thirds and away from the
+edges; a 9:16 frame stacks them), so 4K and HD look the same. The dialog has a check box "終了画面を追加".
+
+### Saved settings ("my settings")
+
+The Auto Edit dialog has a drop-down of saved settings at the top: choosing one loads its values
+into the fields; "Save Settings…" (設定を保存…) stores the current fields under the name in the
+"Setting name" box; "Delete" (削除) removes the chosen one. Through the commands:
+`autoEdit.presets.save {name, params}` keeps only the known Auto Edit parameters (not `media`,
+`items`, `project` or `preset`: those belong to one video), at most 64 KiB each, 200 settings,
+names of 1–80 characters; a setting of the same name is replaced. `sequence.autoEdit {preset: "name", …}`
+takes the setting as its defaults and the parameters given with it win; an unknown name is an error.
+They persist in `<data dir>/auto-edit-presets.json`
+(`{"format": "filmcraft.auto-edit-presets", "version": 1, "presets": [{"name", "params"}]}`), and
+`.export` / `.import` move them between machines.
 
 ## Styles
 

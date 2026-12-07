@@ -706,3 +706,116 @@ fn publishing_dialogs() {
     let q = filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({"export": true}));
     assert!(q.get("export").is_none() && q.get("description").is_none(), "{q}");
 }
+
+/// Auto Edit "my settings": saving the dialog's fields under a name and choosing it again puts the
+/// same values back; deleting removes it; the end screen check box is a parameter.
+#[test]
+fn auto_edit_saved_settings_round_trip() {
+    let mut d = Driver::new();
+    d.menu("sequence.autoEdit");
+    for id in ["autoEdit.preset", "autoEdit.presetName", "autoEdit.savePreset", "autoEdit.deletePreset", "autoEdit.endScreen"] {
+        assert!(d.has(id), "{id}");
+    }
+    let fields = |d: &mut Driver| d.app().ui.extras.dialog.as_ref().unwrap().params.clone();
+    // saving without a name is refused
+    d.click("autoEdit.savePreset");
+    assert!(!d.app().ui.extras.dialog.as_ref().unwrap().error.is_empty());
+    assert!(d.app().session.auto_edit_presets.user.is_empty());
+
+    d.ok(
+        "ui.set",
+        json!({"menuDialog": {"presetName": "  Cooking weekly ", "style": "cooking", "order": "name", "music": "D:/music", "endScreen": true, "zoomCuts": false,
+                              "hook": true, "hookSeconds": 7.0, "shorts": true, "shortsCount": 2.0, "karaoke": true, "language": "ja", "vertical": "9:16",
+                              "broll": "D:/b roll", "removeSilence": false, "mediaText": "a.mov", "items": [3]}}),
+    );
+    let before = fields(&mut d);
+    d.click("autoEdit.savePreset");
+    assert!(d.app().ui.extras.dialog.as_ref().unwrap().error.is_empty(), "{:?}", d.app().ui.extras.dialog);
+    let saved = d.app().session.auto_edit_presets.find("Cooking weekly").cloned().expect("saved under the trimmed name");
+    assert_eq!(saved.params["style"], "cooking");
+    assert_eq!(saved.params["endScreen"], true);
+    assert_eq!(saved.params["hook"], 7.0);
+    // the footage of this one video is not part of it
+    assert!(saved.params.get("media").is_none() && saved.params.get("items").is_none(), "{}", saved.params);
+    assert_eq!(fields(&mut d)["preset"], "Cooking weekly");
+
+    // other values, then the saved setting chosen again
+    d.ok(
+        "ui.set",
+        json!({"menuDialog": {"preset": "", "presetApplied": "", "style": "game", "order": "captured", "music": "", "endScreen": false, "zoomCuts": true, "hook": false,
+                              "shorts": false, "karaoke": false, "language": "auto", "vertical": "off", "broll": "", "removeSilence": true}}),
+    );
+    d.frames(2);
+    assert_eq!(fields(&mut d)["style"], "game");
+    d.ok("ui.set", json!({"menuDialog": {"preset": "Cooking weekly"}}));
+    d.frames(2);
+    let after = fields(&mut d);
+    for k in [
+        "style",
+        "order",
+        "music",
+        "endScreen",
+        "zoomCuts",
+        "hook",
+        "hookSeconds",
+        "shorts",
+        "shortsCount",
+        "karaoke",
+        "language",
+        "vertical",
+        "broll",
+        "removeSilence",
+    ] {
+        assert_eq!(after[k], before[k], "{k}");
+    }
+    // the footage typed into the dialog stays
+    assert_eq!((after["mediaText"].clone(), after["items"].clone()), (json!("a.mov"), json!([3])));
+    assert_eq!(after["presetName"], "Cooking weekly");
+    // and what the engine would run is what was saved
+    let q = filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&after);
+    for k in ["style", "order", "music", "endScreen", "zoomCuts", "hook", "shorts", "karaoke", "language", "vertical", "broll", "removeSilence"] {
+        assert_eq!(q[k], saved.params[k], "{k}: {q}");
+    }
+
+    // delete
+    d.click("autoEdit.deletePreset");
+    assert!(d.app().session.auto_edit_presets.user.is_empty());
+    assert_eq!(fields(&mut d)["preset"], "");
+    d.click("autoEdit.cancel");
+    assert!(!d.dialog_open());
+}
+
+#[test]
+fn auto_edit_fields_are_the_inverse_of_the_parameters() {
+    use filmcraft_ui_egui::panels::menu_dialogs::{auto_edit_fields, auto_edit_params};
+    // every field set to something other than its default survives fields -> params -> fields
+    let fields = json!({
+        "style": "travel", "order": "given", "removeSilence": false, "transcribe": false, "language": "en", "captions": false, "transitions": false, "look": false,
+        "music": "D:/m", "duck": false, "narration": "こんにちは", "vertical": "4:5", "cover": true, "coverTitle": "Title", "zoomCuts": false, "chapters": true,
+        "highlight": true, "highlightSeconds": 60.0, "karaoke": true, "speakerCaptions": false, "hook": true, "hookSeconds": 9.0, "broll": "D:/b",
+        "shorts": true, "shortsCount": 4.0, "thumbnails": true, "thumbnailsCount": 2.0, "endScreen": true, "endScreenOptions": null, "extra": {},
+    });
+    let params = auto_edit_params(&fields);
+    assert_eq!(auto_edit_fields(&params), fields, "{params}");
+    // the defaults too (an empty setting is the dialog's defaults)
+    let defaults = auto_edit_fields(&json!({}));
+    assert_eq!(defaults["style"], "talk");
+    assert_eq!(
+        (defaults["removeSilence"].clone(), defaults["zoomCuts"].clone(), defaults["endScreen"].clone(), defaults["vertical"].clone()),
+        (json!(true), json!(true), json!(false), json!("off"))
+    );
+    // parameters from the API without a field are kept and passed on again
+    let from_api = json!({"style": "variety", "voice": "alice", "thresholdDb": -35.0, "endScreen": {"seconds": 12, "layout": "oneVideo"}, "highlight": 30});
+    let f = auto_edit_fields(&from_api);
+    assert_eq!(f["extra"], json!({"voice": "alice", "thresholdDb": -35.0}));
+    assert_eq!((f["endScreen"].clone(), f["highlight"].clone(), f["highlightSeconds"].clone()), (json!(true), json!(true), json!(30.0)));
+    let q = auto_edit_params(&f);
+    assert_eq!(q["voice"], "alice");
+    assert_eq!(q["thresholdDb"], -35.0);
+    assert_eq!(q["endScreen"], json!({"seconds": 12, "layout": "oneVideo"}));
+    assert_eq!(q["highlight"], 30.0);
+    // hostile values do not panic
+    for bad in [json!(null), json!(5), json!([1]), json!({"style": 5, "hook": "x", "shorts": f64::MAX, "highlight": -1.0, "vertical": 3, "endScreen": 7})] {
+        let _ = auto_edit_params(&auto_edit_fields(&bad));
+    }
+}

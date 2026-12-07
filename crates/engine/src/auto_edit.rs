@@ -29,6 +29,7 @@
 //!    **reactions** (the game and variety styles; `reactions`: true, false or an object, `sfxFolder`):
 //!    sound effects, a punch-in and emphasized captions at the shouts and laughs
 //!    (`sequence.addReactions`), after the captions exist and before the music;
+//! 6. **look**: a Lumetri preset on every video clip; an `endScreen` (`true` or `sequence.addEndScreen` parameters) comes after it, so the music covers it;
 //! 7. **music**: a file, or a folder to pick from (a file whose name has one of the style's
 //!    keywords first), on its own audio track for the whole sequence: remixed to the length when
 //!    it is longer (or shorter), else looped; faded out; Essential Sound types set (dialogue and
@@ -66,7 +67,9 @@
 //! `translateModel`, or `translateLines`: language → one translated line per caption block, for an
 //! agent that translates itself). Without an engine the step is listed in `skipped`.
 //!
-//! `project: "path.fcproj"` saves the project afterwards.
+//! `preset: "name"` takes the defaults from a saved setting (`autoEdit.presets.save`, see
+//! [`crate::auto_edit_presets`]); parameters given next to it win. `project: "path.fcproj"` saves the
+//! project afterwards.
 //!
 //! The styles (game, variety, cooking, travel, unboxing, talk) differ in how tight the cuts are,
 //! the caption look, the transition, the colour look, how loud the music sits and whether cuts
@@ -311,7 +314,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
             label: "Auto Edit…",
             menu: &["Sequence"],
             shortcut: None,
-            params: r#"{"media":[path]?,"items":[id]?,"order":"captured"|"name"|"given"="captured","style":"talk"|"game"|"variety"|"cooking"|"travel"|"unboxing"="talk","name":str?,"removeSilence":bool=true,"thresholdDb":f64?,"minSeconds":f64?,"keepSeconds":f64?,"transcribe":bool=true,"language":"auto"|"ja"|"zh"|"en"|ISO 639-1?,"removeFillers":bool?,"retakes":bool?,"multicam":bool=false,"multicamBy":"auto"|"audio"|"speaker"="auto","multicamSync":"auto"|"audio"|"timecode"|"in"="auto","wideCamera":0..16?,"speakers":{"name":camera}?,"captions":bool=true,"transitions":bool=true,"look":bool|"<Lumetri preset>"=true,"music":path|folder?,"musicLufs":f64?,"duck":bool=true,"beatSync":bool?,"narration":str?,"voice":str?,"zoomCuts":bool|f64?,"chapters":bool|path=false,"highlight":bool|15..180=false,"shorts":bool|1..10=false,"hook":bool|2..15=false,"broll":folder|path|[path]?,"karaoke":bool?,"reactions":bool|{sfx,zoom,emphasis,zoomScale,minGapSeconds,max,words,dir,sfxDb}?,"sfxFolder":folder?,"speakerCaptions":bool=true,"translate":"en"|["en","ko",…]?,"translateEngine":"libretranslate"|"ollama"|"openai"?,"translateLines":{lang:[str]}?,"translateUrl":str?,"translateModel":str?,"thumbnails":bool|1..6=false,"vertical":false|"9:16"|"1:1"|"4:5"=false,"cover":bool|path?,"coverTitle":str?,"description":bool|path=false,"export":bool|[target]=false,"project":path?}"#,
+            params: r#"{"media":[path]?,"items":[id]?,"order":"captured"|"name"|"given"="captured","style":"talk"|"game"|"variety"|"cooking"|"travel"|"unboxing"="talk","name":str?,"removeSilence":bool=true,"thresholdDb":f64?,"minSeconds":f64?,"keepSeconds":f64?,"transcribe":bool=true,"language":"auto"|"ja"|"zh"|"en"|ISO 639-1?,"removeFillers":bool?,"retakes":bool?,"multicam":bool=false,"multicamBy":"auto"|"audio"|"speaker"="auto","multicamSync":"auto"|"audio"|"timecode"|"in"="auto","wideCamera":0..16?,"speakers":{"name":camera}?,"captions":bool=true,"transitions":bool=true,"look":bool|"<Lumetri preset>"=true,"music":path|folder?,"musicLufs":f64?,"duck":bool=true,"beatSync":bool?,"narration":str?,"voice":str?,"zoomCuts":bool|f64?,"chapters":bool|path=false,"highlight":bool|15..180=false,"shorts":bool|1..10=false,"hook":bool|2..15=false,"endScreen":bool|{sequence.addEndScreen parameters}=false,"preset":str?,"broll":folder|path|[path]?,"karaoke":bool?,"reactions":bool|{sfx,zoom,emphasis,zoomScale,minGapSeconds,max,words,dir,sfxDb}?,"sfxFolder":folder?,"speakerCaptions":bool=true,"translate":"en"|["en","ko",…]?,"translateEngine":"libretranslate"|"ollama"|"openai"?,"translateLines":{lang:[str]}?,"translateUrl":str?,"translateModel":str?,"thumbnails":bool|1..6=false,"vertical":false|"9:16"|"1:1"|"4:5"=false,"cover":bool|path?,"coverTitle":str?,"description":bool|path=false,"export":bool|[target]=false,"project":path?}"#,
             enabled: always,
             run: auto_edit,
             journal: true,
@@ -597,6 +600,9 @@ fn style_captions(s: &mut Session, st: &Style) -> Result<usize> {
 
 fn auto_edit(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "sequence.autoEdit";
+    // a saved setting (`preset`) gives the defaults, the parameters given with it win
+    let resolved = crate::auto_edit_presets::resolve(s, p)?;
+    let p = &resolved;
     let st = match str_p(p, "style") {
         None => &STYLES[0],
         Some(id) => style(id).ok_or_else(|| bad(CMD, format!("unknown style `{id}` (one of {})", STYLES.map(|s| s.id).join(", "))))?,
@@ -694,6 +700,15 @@ fn auto_edit(s: &mut Session, p: &Value) -> Result<Value> {
                 .filter(|x| x.is_finite() && (2.0..=15.0).contains(x))
                 .ok_or_else(|| bad(CMD, "`hook` must be true, false or a length from 2 to 15 seconds"))?,
         ),
+    };
+    let end_screen: Option<Value> = match p.get("endScreen") {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => None,
+        Some(Value::Bool(true)) => Some(json!({})),
+        Some(v @ Value::Object(_)) => {
+            crate::end_screen::parse(v)?;
+            Some(v.clone())
+        }
+        Some(_) => return Err(bad(CMD, "`endScreen` must be true, false or an object of sequence.addEndScreen parameters")),
     };
     let broll: Option<Value> = match p.get("broll") {
         None | Some(Value::Null) | Some(Value::Bool(false)) => None,
@@ -957,6 +972,16 @@ fn auto_edit(s: &mut Session, p: &Value) -> Result<Value> {
                 }
                 Ok(_) => {}
                 Err(e) => skipped.push(format!("reactions: {e}")),
+            }
+        }
+
+        // 6b. end screen: after the look (the graphics stay ungraded), before the music (which covers it)
+        if let Some(q) = &end_screen {
+            match s.execute("sequence.addEndScreen", q.clone()) {
+                Ok(r) => {
+                    steps.push(json!({"step": "endScreen", "seconds": r["seconds"], "layout": r["layout"], "background": r["background"], "clip": r["clip"]}))
+                }
+                Err(e) => skipped.push(format!("endScreen: {e}")),
             }
         }
 
