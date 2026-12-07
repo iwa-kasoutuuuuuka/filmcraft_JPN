@@ -76,6 +76,8 @@ fn meta(command: &str) -> Option<(&'static str, &'static str, &'static str)> {
         "sequence.addBroll" => ("Add B-roll Automatically", "addBroll", "Add"),
         "sequence.addReactions" => ("Add Reaction Effects", "addReactions", "Add"),
         "sequence.makeThumbnails" => ("Make Thumbnail Candidates", "makeThumbnails", "Export"),
+        "export.forPlatforms" => ("Export for Platforms", "exportForPlatforms", "Export"),
+        "sequence.writeDescription" => ("Write Video Description", "writeDescription", "Create"),
         "captions.styleBySpeaker" => ("Caption Colours by Speaker", "styleBySpeaker", "OK"),
         "captions.translate" => ("Translate Captions", "translateCaptions", "Translate"),
         "captions.exportAll" => ("Export All Captions", "exportAllCaptions", "Export"),
@@ -121,6 +123,8 @@ fn dialog_command(id: &str) -> Option<&'static str> {
         "sequence.addBroll" => "sequence.addBroll",
         "sequence.addReactions" => "sequence.addReactions",
         "sequence.makeThumbnails" => "sequence.makeThumbnails",
+        "export.forPlatforms" => "export.forPlatforms",
+        "sequence.writeDescription" => "sequence.writeDescription",
         "captions.styleBySpeaker" => "captions.styleBySpeaker",
         "captions.translate" => "captions.translate",
         "captions.exportAll" => "captions.exportAll",
@@ -388,14 +392,18 @@ fn defaults(app: &mut FilmcraftApp, cmd: &str, id: &str) -> Result<(Value, Value
             let items: Vec<u64> =
                 s.state.project_selection.iter().filter(|i| s.project.item(**i).is_some_and(|x| x.as_media().is_some())).map(|i| i.0).collect();
             let names: Vec<String> = items.iter().filter_map(|i| s.project.item(filmcraft_project::ItemId(*i)).map(|x| x.name.clone())).collect();
-            (
-                json!({"mediaText": "", "items": items, "style": "talk", "order": "captured", "removeSilence": true, "transcribe": true, "language": "auto",
+            let mut d = json!({"mediaText": "", "items": items, "style": "talk", "order": "captured", "removeSilence": true, "transcribe": true, "language": "auto",
                        "captions": true, "transitions": true, "look": true, "music": "", "duck": true, "narration": "", "vertical": "off", "cover": false, "coverTitle": "",
                        "zoomCuts": true, "chapters": false, "highlight": false, "highlightSeconds": 45.0, "karaoke": false, "speakerCaptions": true,
-                       "retakes": true, "multicam": false, "reactions": false, "sfxFolder": "", "translate": false, "translateLanguages": "en",
-                       "hook": false, "hookSeconds": 5.0, "broll": "", "shorts": false, "shortsCount": 3.0, "thumbnails": false, "thumbnailsCount": 3.0}),
-                json!({"names": names}),
-            )
+                       "retakes": true, "multicam": false, "reactions": false, "sfxFolder": "", "translate": false, "translateLanguages": "en"});
+            // a second object: one json! literal of every field is past the macro recursion limit
+            let more = json!({"hook": false, "hookSeconds": 5.0, "broll": "", "shorts": false, "shortsCount": 3.0, "thumbnails": false, "thumbnailsCount": 3.0,
+                       "description": false, "export": false, "export_youtube": true, "export_shorts": true, "export_tiktok": false, "export_instagramReels": false,
+                       "export_instagramFeed": false, "export_x": false});
+            if let (Some(d), Value::Object(more)) = (d.as_object_mut(), more) {
+                d.extend(more);
+            }
+            (d, json!({"names": names}))
         }
         "sequence.makeCover" => (json!({"title": "", "candidates": 12.0}), Value::Null),
         "sequence.zoomJumpCuts" => (json!({"zoom": 110.0}), Value::Null),
@@ -406,6 +414,13 @@ fn defaults(app: &mut FilmcraftApp, cmd: &str, id: &str) -> Result<(Value, Value
         "sequence.addBroll" => (json!({"folder": "", "seconds": 3.0, "every": 15.0, "match": true}), Value::Null),
         "sequence.addReactions" => (json!({"sfx": true, "zoom": true, "emphasis": true, "zoomScale": 115.0, "sfxFolder": ""}), Value::Null),
         "sequence.makeThumbnails" => (json!({"count": 3.0, "title": "", "titleColor": "#ffe14d"}), Value::Null),
+        "export.forPlatforms" => (
+            json!({"youtube": true, "shorts": true, "tiktok": false, "instagramReels": false, "instagramFeed": false, "x": false, "dir": "", "name": "", "thumbnails": true}),
+            Value::Null,
+        ),
+        "sequence.writeDescription" => {
+            (json!({"path": "", "title": "", "chapters": true, "credits": true, "summary": true, "hashtags": true, "maxSummary": 5.0}), Value::Null)
+        }
         "captions.styleBySpeaker" => (json!({"colors": true, "sides": true}), Value::Null),
         "captions.translate" => {
             // the engine Settings chose (LibreTranslate when none); the address and model stay empty = Settings'
@@ -945,6 +960,11 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                     if p["cover"] == true || p["thumbnails"] == true {
                         text(ui, &mut elems, pre, p, "coverTitle", "Cover title:", 260.0);
                     }
+                    check(ui, &mut elems, pre, p, "description", "Write the video description text");
+                    check(ui, &mut elems, pre, p, "export", "Export for each site");
+                    if p["export"] == true {
+                        target_checks(ui, &mut elems, pre, p, "export_");
+                    }
                     ui.label(
                         RichText::new(crate::i18n::tr_ui(
                             "Makes a new sequence from your footage. Everything stays editable on the timeline; one undo removes it. Steps that cannot run (no speech model, no music) are skipped.",
@@ -1014,6 +1034,32 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                     text(ui, &mut elems, pre, p, "title", "Title:", 260.0);
                     text(ui, &mut elems, pre, p, "titleColor", "Title colour:", 100.0);
                     ui.label(RichText::new(crate::i18n::tr_ui("The most striking frames that are not near each other, each as a PNG next to the project.")).weak());
+                }
+                "export.forPlatforms" => {
+                    target_checks(ui, &mut elems, pre, p, "");
+                    ui.horizontal(|ui| {
+                        text(ui, &mut elems, pre, p, "dir", "Folder:", 240.0);
+                        let r = ui.button(crate::i18n::tr_ui("Browse…"));
+                        push(&mut elems, "exportForPlatforms.dir.browse", &r, "Browse");
+                        if r.clicked() {
+                            browse = Some("dir".into());
+                        }
+                    });
+                    text(ui, &mut elems, pre, p, "name", "Name:", 240.0);
+                    check(ui, &mut elems, pre, p, "thumbnails", "Also make thumbnail candidates (YouTube)");
+                    ui.label(RichText::new(crate::i18n::tr_ui("One file per site, each in its own shape, size and loudness (-14 LUFS). The vertical version is made from this sequence once. Without a folder, files go next to the project.")).weak());
+                }
+                "sequence.writeDescription" => {
+                    text(ui, &mut elems, pre, p, "title", "Title:", 260.0);
+                    check(ui, &mut elems, pre, p, "summary", "Summary of what is said");
+                    if p["summary"] == true {
+                        number(ui, &mut elems, pre, p, "maxSummary", "Summary lines:", 1.0..=20.0, "");
+                    }
+                    check(ui, &mut elems, pre, p, "chapters", "Chapters (0:00 list)");
+                    check(ui, &mut elems, pre, p, "credits", "Music credits");
+                    check(ui, &mut elems, pre, p, "hashtags", "Hashtags");
+                    text(ui, &mut elems, pre, p, "path", "Save to (file):", 260.0);
+                    ui.label(RichText::new(crate::i18n::tr_ui("A text file for the description box. The summary picks sentences from the transcript; nothing is generated. Without a path it is saved next to the project.")).weak());
                 }
                 "captions.styleBySpeaker" => {
                     check(ui, &mut elems, pre, p, "colors", "A colour for each speaker");
@@ -1366,6 +1412,37 @@ fn run(app: &mut FilmcraftApp, d: &ClipDialogDraft) -> Result<Option<String>, St
             app.ui.status = crate::tf!("Exported {} caption files", "字幕ファイルを {} 個書き出しました", r["files"].as_array().map_or(0, Vec::len));
             Ok(None)
         }
+        "export.forPlatforms" => {
+            let targets = export_targets(p, "");
+            if targets.is_empty() {
+                return Err(crate::i18n::t("Tick at least one site.", "書き出すサイトを 1 つ以上選んでください。").into());
+            }
+            let mut q = json!({"targets": targets, "thumbnails": p["thumbnails"] == true});
+            for k in ["dir", "name"] {
+                if let Some(v) = p[k].as_str().map(|v| v.trim().trim_matches('"')).filter(|v| !v.is_empty()) {
+                    q[k] = json!(v);
+                }
+            }
+            let r = s.execute("export.forPlatforms", q).map_err(|e| e.to_string())?;
+            app.ui.status = crate::tf!(
+                "Exporting {} files (see Progress)",
+                "{} 本を書き出しています(「進行状況」を参照)",
+                r["files"].as_array().map(Vec::len).unwrap_or(0)
+            );
+            Ok(None)
+        }
+        "sequence.writeDescription" => {
+            let mut q = json!({"chapters": p["chapters"] != false, "credits": p["credits"] != false, "summary": p["summary"] != false, "hashtags": p["hashtags"] != false,
+                               "maxSummary": p["maxSummary"].as_f64().unwrap_or(5.0).round().clamp(1.0, 20.0)});
+            for k in ["path", "title"] {
+                if let Some(v) = p[k].as_str().map(|v| v.trim().trim_matches('"')).filter(|v| !v.is_empty()) {
+                    q[k] = json!(v);
+                }
+            }
+            let r = s.execute("sequence.writeDescription", q).map_err(|e| e.to_string())?;
+            app.ui.status = crate::tf!("Description written: {}", "説明文を書き出しました: {}", r["path"].as_str().unwrap_or_default());
+            Ok(None)
+        }
         "sequence.makeCover" => {
             let mut q = json!({"candidates": p["candidates"].as_f64().unwrap_or(12.0).round().clamp(1.0, 48.0) as u64});
             if let Some(t) = p["title"].as_str().filter(|t| !t.trim().is_empty()) {
@@ -1535,11 +1612,39 @@ pub fn auto_edit_params(p: &Value) -> Value {
             q["translate"] = json!(langs);
         }
     }
+    if p["description"] == true {
+        q["description"] = json!(true);
+    }
+    if p["export"] == true {
+        let targets = export_targets(p, "export_");
+        if !targets.is_empty() {
+            q["export"] = json!(targets);
+        }
+    }
     q["vertical"] = match p["vertical"].as_str() {
         Some(a @ ("9:16" | "1:1" | "4:5")) => json!(a),
         _ => json!(false),
     };
     q
+}
+
+/// The sites a dialog's check boxes (`<prefix><target id>`) have ticked, in export order.
+pub fn export_targets(p: &Value, prefix: &str) -> Vec<&'static str> {
+    filmcraft_engine::publish::TARGETS.iter().map(|t| t.id).filter(|id| p[format!("{prefix}{id}").as_str()] == true).collect()
+}
+
+/// One check box per site: `<prefix><target id>`.
+fn target_checks(ui: &mut egui::Ui, elems: &mut Elems, pre: &str, p: &mut Value, prefix: &str) {
+    for (id, label) in [
+        ("youtube", "YouTube"),
+        ("shorts", "YouTube Shorts"),
+        ("tiktok", "TikTok"),
+        ("instagramReels", "Instagram Reels"),
+        ("instagramFeed", "Instagram Feed (4:5)"),
+        ("x", "X (Twitter)"),
+    ] {
+        check(ui, elems, pre, p, &format!("{prefix}{id}"), label);
+    }
 }
 
 /// The Add B-roll dialog's fields as `sequence.addBroll` parameters: the folder when one is given,

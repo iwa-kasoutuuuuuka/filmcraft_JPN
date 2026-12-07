@@ -168,6 +168,8 @@ fn screens() -> Vec<(&'static str, String)> {
         "sequence.addBroll",
         "sequence.addReactions",
         "sequence.makeThumbnails",
+        "export.forPlatforms",
+        "sequence.writeDescription",
         "captions.styleBySpeaker",
         "captions.translate",
         "captions.exportAll",

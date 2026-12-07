@@ -30,9 +30,51 @@ Engine: `crates/engine/src/auto_edit.rs`. Dialog: `crates/ui-egui/src/panels/men
 | `captions.translationSource` | — | the blocks of a track (`index`, `start`, `end`, `text`) for an agent to translate |
 | `captions.exportAll` | Sequence ▸ Transcript ▸ Export All Captions… | one `<sequence>.<lang>.srt` (or `.vtt`) per caption track in `dir` |
 
+| `export.forPlatforms` | File ▸ Export ▸ Export for Platforms… | one MP4 per `targets` entry (`youtube`, `shorts`, `tiktok`, `instagramReels`, `instagramFeed`, `x`; default YouTube and Shorts), named `<name> - <Platform>.mp4` in `dir` (beside the project, else beside the first clip), queued as jobs (`wait: true` runs them now) |
+| `sequence.writeDescription` | Sequence ▸ Write Video Description… | a UTF-8 text file (`path`; default `<sequence> description.txt`) with the title, a summary, the chapters, the music credits and hashtags |
+
 `crates/engine/src/highlights.rs` holds the jump-cut zoom, chapters, highlights and the hook;
 `crates/engine/src/finishing.rs` the B-roll, thumbnails and captions by speaker;
 `crates/engine/src/reactions.rs` (and `reactions_sfx.rs`, the generated sounds) the reaction effects.
+`crates/engine/src/publish.rs` the export per platform and the description.
+
+### Export for Platforms
+
+| target | shape | size | preset | loudness |
+|---|---|---|---|---|
+| `youtube` | 16:9 | 1920×1080 | YouTube 1080p Full HD | −14 LUFS, −1 dBTP (`streaming`) |
+| `shorts` | 9:16 | 1080×1920 | YouTube Shorts 1080×1920 | −14 LUFS |
+| `tiktok` | 9:16 | 1080×1920 | TikTok 1080×1920 | −14 LUFS |
+| `instagramReels` | 9:16 | 1080×1920 | Instagram Reels 1080×1920 | −14 LUFS |
+| `instagramFeed` | 4:5 | 1080×1350 | Instagram Feed Portrait 1080×1350 | −14 LUFS |
+| `x` | 16:9 | 1920×1080 | X (Twitter) 1920×1080 | −14 LUFS |
+
+Parameters: `targets`, `sequence` (default: the open one; exported for the 16:9 targets),
+`shortSequence` (exported for the 9:16 targets; without it one vertical version is made from
+`sequence` with `sequence.makeShort`, `removeSilence: false`, once for all vertical targets, and
+one 4:5 version for the Instagram feed; they are ordinary sequences, one undo step), `dir`, `name`,
+`thumbnails` (default true: three candidates for the YouTube target), `wait`, and `scale`
+(0.05–1, default 1: smaller files for a quick check). The result lists `files` (target, path, size,
+job, resolved settings, `error`), `jobs`, the `sequences` made and `thumbnails`.
+
+### Video description
+
+`sequence.writeDescription` `{path?, title?, chapters=true, credits=true, summary=true,
+hashtags=true, maxSummary=5}` writes, in this order: the title (default the sequence name); a
+summary of up to `maxSummary` lines; the chapters as `0:00 Title` lines (the chapter markers
+there are; made with `sequence.autoChapters` when there are none); the music credits; hashtags.
+
+- The summary is an extractive selection, not generated text: sentences of the transcript (ended
+  by `。！？.!?`, a pause of a second or 40 words) score the occurrences of each distinct content
+  word they have that occurs more than once, over the square root of their length; the best are
+  listed in the order they are said. Content words come from a small tokenizer: runs of letters
+  (3+, lower case), kanji (2+) and katakana (2+); hiragana (particles, endings) and punctuation
+  separate them; Japanese and English stop-word lists apply.
+- Credits: audio-only files on the audio tracks whose name looks like music (`bgm`, `music`,
+  `曲`…) or that have an attribution beside them, and clips typed Music in Essential Sound: the
+  file name, then the text of `<file>.attribution` (or `<file stem>.attribution` / `.txt`).
+- Hashtags: the 3–5 most frequent content words (of the title and chapters without a transcript).
+- Headings are Japanese (チャプター, 使用音源) when the transcript is mostly Japanese.
 
 ## Pipeline
 
@@ -144,6 +186,13 @@ that cannot run is listed in `skipped` while the rest still happens.
     24 frames over the middle 90 % are scored like the cover; the best that are at least
     1 / (3 × `count`) of the length apart are exported as `… thumbnail 1.png`, `… 2.png`… in the cover's
     folder, with `coverTitle` in big yellow outlined letters (`titleColor`).
+
+12. **Description** (`description`: `true` or a text path) — `sequence.writeDescription` on the
+    main sequence; `true` writes `<name> description.txt` beside the project, else the first clip.
+13. **Export** (`export`: `true` = `["youtube","shorts"]`, or a list of targets) —
+    `export.forPlatforms` at the very end, after the cover and thumbnails, from the main
+    sequence; with `vertical: "9:16"` the vertical version made in step 9 is the one exported for
+    the 9:16 targets. The files are queued as jobs (see `export` in the result).
 
 `project: "path.fcproj"` saves the project afterwards.
 

@@ -50,6 +50,7 @@ pub mod project_manager;
 pub mod project_panel;
 pub mod project_tools;
 pub mod proxies;
+pub mod publish;
 pub mod reactions;
 pub mod reactions_sfx;
 pub mod relink;
@@ -1120,6 +1121,8 @@ mod project_manager_tests;
 mod project_panel_tests;
 #[cfg(test)]
 mod proxies_tests;
+#[cfg(test)]
+mod publish_tests;
 #[cfg(test)]
 mod reactions_tests;
 #[cfg(test)]

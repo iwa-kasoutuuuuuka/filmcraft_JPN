@@ -355,6 +355,8 @@ fn tr_ja(s: &str) -> &str {
         "Add B-roll Automatically…" => "B ロールを自動で追加…",
         "Add Reaction Effects…" => "リアクション演出を追加…",
         "Make Thumbnail Candidates…" => "サムネイル候補を作成…",
+        "Export for Platforms…" => "各サイト向けに書き出す…",
+        "Write Video Description…" => "動画の説明文を作成…",
         "Caption Colours by Speaker…" => "話者ごとに字幕の色を分ける…",
         "Auto Edit Styles" => "自動編集のスタイル",
         "Capture Times" => "撮影日時",
@@ -1905,6 +1907,31 @@ fn tr_ui_ja(s: &str) -> &str {
         "Make several shorts" => "ショートをまとめて作る",
         "How many:" => "本数:",
         "Thumbnail candidates" => "サムネイル候補",
+        "Export for Platforms" => "各サイト向けに書き出す",
+        "Write Video Description" => "動画の説明文を作成",
+        "Write the video description text" => "動画の説明文を書き出す",
+        "Export for each site" => "各サイト向けに書き出す",
+        "YouTube" => "YouTube",
+        "YouTube Shorts" => "YouTube ショート",
+        "TikTok" => "TikTok",
+        "Instagram Reels" => "Instagram リール",
+        "Instagram Feed (4:5)" => "Instagram フィード（4:5）",
+        "X (Twitter)" => "X（Twitter）",
+        "Folder:" => "フォルダー:",
+        "Also make thumbnail candidates (YouTube)" => "サムネイル候補も作る（YouTube）",
+        "Tick at least one site." => "書き出すサイトを 1 つ以上選んでください。",
+        "Summary of what is said" => "話した内容の要約",
+        "Summary lines:" => "要約の行数:",
+        "Chapters (0:00 list)" => "チャプター（0:00 の一覧）",
+        "Music credits" => "使用音源のクレジット",
+        "Hashtags" => "ハッシュタグ",
+        "Save to (file):" => "保存先（ファイル）:",
+        "One file per site, each in its own shape, size and loudness (-14 LUFS). The vertical version is made from this sequence once. Without a folder, files go next to the project." => {
+            "サイトごとに 1 ファイル、それぞれの縦横比・サイズ・音量（-14 LUFS）で書き出します。縦長版はこのシーケンスから 1 度だけ作ります。フォルダー未指定ならプロジェクトの隣に保存します。"
+        }
+        "A text file for the description box. The summary picks sentences from the transcript; nothing is generated. Without a path it is saved next to the project." => {
+            "説明欄に貼るテキストファイルです。要約は文字起こしから文を選ぶだけで、文章は生成しません。保存先未指定ならプロジェクトの隣に保存します。"
+        }
         "The liveliest parts that do not overlap, each as a new sequence of its own; the original is not changed." => {
             "重ならない盛り上がり部分を、それぞれ新しいシーケンスにします。元のシーケンスは変更しません。"
         }
