@@ -536,3 +536,93 @@ fn finishing_touch_dialogs() {
     let st = &d.app().session.active_sequence().unwrap().caption_tracks[0].style;
     assert!(st.speaker_colors && st.speaker_sides);
 }
+
+/// A translation server that answers every request with the same words.
+struct EchoServer;
+
+impl filmcraft_engine::translate::HttpJson for EchoServer {
+    fn post_json(&self, _url: &str, body: &Value, _t: std::time::Duration) -> Result<Value, filmcraft_engine::translate::HttpFail> {
+        let n = body["q"].as_array().map_or(0, Vec::len);
+        Ok(json!({"translatedText": (0..n).map(|i| format!("Translated {i}")).collect::<Vec<_>>()}))
+    }
+}
+
+/// Sequence ▸ Transcript ▸ Translate Captions… and Export All Captions…: the dialogs, their
+/// automation ids, one undo step, the status line and the files.
+#[test]
+fn translate_and_export_caption_dialogs() {
+    let mut d = Driver::new();
+    // the items are there once the sequence has captions
+    let menus = d.ok("ui.menu.list", json!({}));
+    let item = |menus: &Value, id: &str| menus.as_array().unwrap().iter().find(|m| m["id"] == id).cloned();
+    assert!(item(&menus, "captions.translate").is_none_or(|m| m["enabled"] == false), "nothing to translate yet");
+    for (t, text) in [(1.0, "こんにちは"), (4.0, "ありがとう")] {
+        d.exec("captions.add", json!({"seconds": t, "text": text, "durationSeconds": 2.0}));
+    }
+    d.exec("captions.setTrack", json!({"track": "C1", "language": "ja", "name": "Japanese"}));
+    d.app().session.http_json = Some(std::sync::Arc::new(EchoServer));
+    let menus = d.ok("ui.menu.list", json!({}));
+    let m = item(&menus, "captions.translate").expect("in the menu");
+    assert_eq!((m["path"].clone(), m["label"].clone()), (json!(["Sequence", "Transcript"]), json!("Translate Captions…")));
+    assert_eq!(item(&menus, "captions.exportAll").unwrap()["label"], "Export All Captions…");
+
+    assert_eq!(d.menu("captions.translate")["dialog"], "translateCaptions");
+    for id in ["language", "engine", "url", "wrap", "maxChars", "ok", "cancel"] {
+        assert!(d.has(&format!("translateCaptions.{id}")), "{id}");
+    }
+    d.click("translateCaptions.cancel");
+    assert!(!d.dialog_open());
+
+    let undo0 = d.app().session.history.undo.len();
+    d.menu("captions.translate");
+    d.ok("ui.set", json!({"menuDialog": {"language": "ko", "engine": "libretranslate", "wrap": true, "maxChars": 20.0}}));
+    d.click("translateCaptions.ok");
+    assert!(!d.dialog_open(), "{:?}", d.app().ui.extras.dialog);
+    assert_eq!(d.app().session.history.undo.len(), undo0 + 1);
+    let q = d.app().session.active_sequence().unwrap();
+    assert_eq!((q.caption_tracks[0].name.as_str(), q.caption_tracks[0].language.as_str()), ("한국어", "ko"));
+    assert_eq!(q.caption_tracks[0].captions[1].text, "Translated 1");
+    assert!(d.app().ui.status.contains("한국어"), "{:?}", d.app().ui.status);
+    // an unreachable server keeps the dialog open with the message
+    d.app().session.http_json = None;
+    d.menu("captions.translate");
+    d.ok("ui.set", json!({"menuDialog": {"language": "fr", "engine": "ollama", "url": "http://127.0.0.1:9"}}));
+    d.click("translateCaptions.ok");
+    assert!(d.dialog_open());
+    assert!(d.app().ui.extras.dialog.as_ref().unwrap().error.contains("Ollama"), "{:?}", d.app().ui.extras.dialog);
+    assert_eq!(d.app().session.history.undo.len(), undo0 + 1, "nothing changed");
+    d.click("translateCaptions.cancel");
+
+    // Export All Captions…
+    assert_eq!(d.menu("captions.exportAll")["dialog"], "exportAllCaptions");
+    for id in ["dir", "dir.browse", "format.srt", "format.vtt", "ok", "cancel"] {
+        assert!(d.has(&format!("exportAllCaptions.{id}")), "{id}");
+    }
+    let dir = std::env::temp_dir().join(format!("fc-export-all-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    d.click("exportAllCaptions.ok");
+    assert!(d.dialog_open(), "a folder is needed");
+    d.ok("ui.set", json!({"menuDialog": {"dir": dir.to_string_lossy(), "format": "vtt"}}));
+    d.click("exportAllCaptions.ok");
+    assert!(!d.dialog_open(), "{:?}", d.app().ui.status);
+    let mut names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert!(names.iter().any(|n| n.ends_with(".ja.vtt")) && names.iter().any(|n| n.ends_with(".ko.vtt")), "{names:?}");
+
+    // Auto Edit's "Translate the captions" and its languages
+    let q = filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({"translate": true, "translateLanguages": "en, ko、zh-Hans"}));
+    assert_eq!(q["translate"], json!(["en", "ko", "zh-Hans"]));
+    let q = filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({"translate": true, "translateLanguages": "  "}));
+    assert!(q.get("translate").is_none(), "{q}");
+    let q = filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({"translate": false, "translateLanguages": "en"}));
+    assert!(q.get("translate").is_none(), "{q}");
+    d.menu("sequence.autoEdit");
+    for id in ["captions", "translate"] {
+        assert!(d.has(&format!("autoEdit.{id}")), "{id}");
+    }
+    d.ok("ui.set", json!({"menuDialog": {"translate": true}}));
+    d.frames(2);
+    assert!(d.has("autoEdit.translateLanguages"));
+    d.click("autoEdit.cancel");
+}

@@ -1910,6 +1910,44 @@ fn tr_ui_ja(s: &str) -> &str {
         }
         "A colour for each speaker" => "話者ごとに色を分ける",
         "First speaker left, second right" => "1 人目を左、2 人目を右に置く",
+        // --- Translate Captions / Export All Captions ---
+        "Translate Captions…" => "字幕を翻訳…",
+        "Translate Captions" => "字幕を翻訳",
+        "Translate" => "翻訳",
+        "Export All Captions…" => "すべての字幕を書き出す…",
+        "Export All Captions" => "すべての字幕を書き出す",
+        "Caption Translation Source" => "字幕の翻訳元",
+        "Translate into:" => "翻訳先の言語:",
+        "Engine:" => "エンジン:",
+        "Server address:" => "サーバーのアドレス:",
+        "Model:" => "モデル:",
+        "Folder:" => "フォルダー:",
+        "Chinese (Simplified)" => "中国語（簡体字）",
+        "Chinese (Traditional)" => "中国語（繁体字）",
+        "Indonesian" => "インドネシア語",
+        "Thai" => "タイ語",
+        "Vietnamese" => "ベトナム語",
+        "OpenAI-compatible server" => "OpenAI 互換サーバー",
+        "Speech model (English only)" => "音声モデル（英語のみ）",
+        "Break the lines for the language" => "言語に合わせて改行する",
+        "Characters per line:" => "1 行の文字数:",
+        "The first caption track is translated into a new caption track with the same timings and style. Leave the address empty to use Settings ▸ Media Analysis." => {
+            "先頭の字幕トラックを、同じタイミングとスタイルの新しい字幕トラックに翻訳します。アドレスを空にすると、設定 ▸ メディア分析の値を使います。"
+        }
+        "SubRip (.srt)" => "SubRip（.srt）",
+        "WebVTT (.vtt)" => "WebVTT（.vtt）",
+        "One file per caption track, named after the sequence and the track's language, for uploading subtitles in several languages." => {
+            "字幕トラックごとに 1 ファイルを、シーケンス名とトラックの言語名で書き出します。多言語の字幕をアップロードするときに使います。"
+        }
+        "Translate the captions" => "字幕を翻訳する",
+        "Languages (e.g. en, ko):" => "言語（例: en, ko）:",
+        "Caption translation" => "字幕の翻訳",
+        "Translation engine" => "翻訳エンジン",
+        "LibreTranslate address" => "LibreTranslate のアドレス",
+        "Ollama address" => "Ollama のアドレス",
+        "OpenAI-compatible server address" => "OpenAI 互換サーバーのアドレス",
+        "Translation model" => "翻訳モデル",
+        "OpenAI-compatible server (LM Studio…)" => "OpenAI 互換サーバー（LM Studio など）",
         "For every caption track of the sequence; the speakers come from the transcript." => {
             "シーケンスのすべての字幕トラックに適用します。話者は文字起こしから取ります。"
         }

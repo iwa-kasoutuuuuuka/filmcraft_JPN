@@ -76,6 +76,8 @@ fn meta(command: &str) -> Option<(&'static str, &'static str, &'static str)> {
         "sequence.addBroll" => ("Add B-roll Automatically", "addBroll", "Add"),
         "sequence.makeThumbnails" => ("Make Thumbnail Candidates", "makeThumbnails", "Export"),
         "captions.styleBySpeaker" => ("Caption Colours by Speaker", "styleBySpeaker", "OK"),
+        "captions.translate" => ("Translate Captions", "translateCaptions", "Translate"),
+        "captions.exportAll" => ("Export All Captions", "exportAllCaptions", "Export"),
         "clip.censor" => ("Censor Area", "censor", "OK"),
         "sequence.simplify" => ("Simplify Sequence", "simplify", "Simplify"),
         "sequence.transcribe" => ("Transcribe Sequence", "transcribe", "Transcribe"),
@@ -118,6 +120,8 @@ fn dialog_command(id: &str) -> Option<&'static str> {
         "sequence.addBroll" => "sequence.addBroll",
         "sequence.makeThumbnails" => "sequence.makeThumbnails",
         "captions.styleBySpeaker" => "captions.styleBySpeaker",
+        "captions.translate" => "captions.translate",
+        "captions.exportAll" => "captions.exportAll",
         "clip.censor" => "clip.censor",
         "sequence.simplify" => "sequence.simplify",
         "sequence.transcribe" => "sequence.transcribe",
@@ -385,7 +389,7 @@ fn defaults(app: &mut FilmcraftApp, cmd: &str, id: &str) -> Result<(Value, Value
             (
                 json!({"mediaText": "", "items": items, "style": "talk", "order": "captured", "removeSilence": true, "transcribe": true, "language": "auto",
                        "captions": true, "transitions": true, "look": true, "music": "", "duck": true, "narration": "", "vertical": "off", "cover": false, "coverTitle": "",
-                       "zoomCuts": true, "chapters": false, "highlight": false, "highlightSeconds": 45.0, "karaoke": false, "speakerCaptions": true,
+                       "zoomCuts": true, "chapters": false, "highlight": false, "highlightSeconds": 45.0, "karaoke": false, "speakerCaptions": true, "translate": false, "translateLanguages": "en",
                        "hook": false, "hookSeconds": 5.0, "broll": "", "shorts": false, "shortsCount": 3.0, "thumbnails": false, "thumbnailsCount": 3.0}),
                 json!({"names": names}),
             )
@@ -399,6 +403,15 @@ fn defaults(app: &mut FilmcraftApp, cmd: &str, id: &str) -> Result<(Value, Value
         "sequence.addBroll" => (json!({"folder": "", "seconds": 3.0, "every": 15.0, "match": true}), Value::Null),
         "sequence.makeThumbnails" => (json!({"count": 3.0, "title": "", "titleColor": "#ffe14d"}), Value::Null),
         "captions.styleBySpeaker" => (json!({"colors": true, "sides": true}), Value::Null),
+        "captions.translate" => {
+            // the engine Settings chose (LibreTranslate when none); the address and model stay empty = Settings'
+            let engine = match s.prefs.media_analysis.translation_engine.as_str() {
+                e @ ("libretranslate" | "ollama" | "openai") => e,
+                _ => "libretranslate",
+            };
+            (json!({"language": "en", "engine": engine, "url": "", "model": "", "wrap": true, "maxChars": 42.0}), Value::Null)
+        }
+        "captions.exportAll" => (json!({"dir": "", "format": "srt"}), Value::Null),
         "clip.censor" => (json!({"style": "mosaic", "shape": "ellipse", "strength": 50.0, "track": "none"}), Value::Null),
         "sequence.simplify" => {
             let name = s.state.active_sequence.and_then(|q| s.project.item(q)).map(|i| format!("{} (Simplified)", i.name)).unwrap_or_default();
@@ -868,6 +881,10 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                     if p["captions"] == true {
                         check(ui, &mut elems, pre, p, "karaoke", "Light up the spoken word (karaoke captions)");
                         check(ui, &mut elems, pre, p, "speakerCaptions", "A colour and side for each speaker");
+                        check(ui, &mut elems, pre, p, "translate", "Translate the captions");
+                        if p["translate"] == true {
+                            text(ui, &mut elems, pre, p, "translateLanguages", "Languages (e.g. en, ko):", 160.0);
+                        }
                     }
                     check(ui, &mut elems, pre, p, "transitions", "Transitions between clips");
                     check(ui, &mut elems, pre, p, "look", "Colour look of the style");
@@ -970,6 +987,48 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                     check(ui, &mut elems, pre, p, "colors", "A colour for each speaker");
                     check(ui, &mut elems, pre, p, "sides", "First speaker left, second right");
                     ui.label(RichText::new(crate::i18n::tr_ui("For every caption track of the sequence; the speakers come from the transcript.")).weak());
+                }
+                "captions.translate" => {
+                    let langs: Vec<(String, String)> = filmcraft_engine::translate::DIALOG_LANGUAGES
+                        .iter()
+                        .map(|c| (c.to_string(), filmcraft_engine::translate::lang(c).map(|l| l.name).unwrap_or_else(|| c.to_string())))
+                        .collect();
+                    combo(ui, &mut elems, "translateCaptions.language", "Translate into:", &mut p["language"], &langs);
+                    let engines = vec![
+                        ("libretranslate".to_string(), "LibreTranslate".to_string()),
+                        ("ollama".to_string(), "Ollama".to_string()),
+                        ("openai".to_string(), "OpenAI-compatible server".to_string()),
+                        ("speech".to_string(), "Speech model (English only)".to_string()),
+                    ];
+                    combo(ui, &mut elems, "translateCaptions.engine", "Engine:", &mut p["engine"], &engines);
+                    if p["engine"] != "speech" {
+                        text(ui, &mut elems, pre, p, "url", "Server address:", 260.0);
+                        if p["engine"] != "libretranslate" {
+                            text(ui, &mut elems, pre, p, "model", "Model:", 200.0);
+                        }
+                    }
+                    check(ui, &mut elems, pre, p, "wrap", "Break the lines for the language");
+                    if p["wrap"] == true {
+                        number(ui, &mut elems, pre, p, "maxChars", "Characters per line:", 4.0..=200.0, "");
+                    }
+                    ui.label(
+                        RichText::new(crate::i18n::tr_ui(
+                            "The first caption track is translated into a new caption track with the same timings and style. Leave the address empty to use Settings ▸ Media Analysis.",
+                        ))
+                        .weak(),
+                    );
+                }
+                "captions.exportAll" => {
+                    ui.horizontal(|ui| {
+                        text(ui, &mut elems, pre, p, "dir", "Folder:", 260.0);
+                        let r = ui.button(crate::i18n::tr_ui("Browse…"));
+                        push(&mut elems, "exportAllCaptions.dir.browse", &r, "Browse");
+                        if r.clicked() {
+                            browse = Some("dir".into());
+                        }
+                    });
+                    radios(ui, &mut elems, pre, p, "format", "Format:", &[("srt", "SubRip (.srt)"), ("vtt", "WebVTT (.vtt)")]);
+                    ui.label(RichText::new(crate::i18n::tr_ui("One file per caption track, named after the sequence and the track's language, for uploading subtitles in several languages.")).weak());
                 }
                 "sequence.makeCover" => {
                     text(ui, &mut elems, pre, p, "title", "Title:", 260.0);
@@ -1238,6 +1297,32 @@ fn run(app: &mut FilmcraftApp, d: &ClipDialogDraft) -> Result<Option<String>, St
             app.ui.status = crate::tf!("Exported {} thumbnail candidates", "サムネイル候補を {} 枚書き出しました", r["count"].as_u64().unwrap_or(0));
             Ok(None)
         }
+        "captions.translate" => {
+            let mut q = json!({"language": p["language"], "engine": p["engine"], "wrap": p["wrap"] == true});
+            if p["wrap"] == true {
+                q["maxChars"] = json!(p["maxChars"].as_f64().unwrap_or(42.0).round().clamp(4.0, 200.0));
+            }
+            if p["engine"] != "speech" {
+                for k in ["url", "model"] {
+                    if let Some(v) = p[k].as_str().map(str::trim).filter(|v| !v.is_empty()) {
+                        q[k] = json!(v);
+                    }
+                }
+            }
+            let r = s.execute("captions.translate", q).map_err(|e| e.to_string())?;
+            app.ui.status = crate::tf!("Translated captions into {}", "字幕を {} に翻訳しました", r["name"].as_str().unwrap_or_default());
+            Ok(None)
+        }
+        "captions.exportAll" => {
+            let dir = p["dir"]
+                .as_str()
+                .map(|d| d.trim().trim_matches('"'))
+                .filter(|d| !d.is_empty())
+                .ok_or_else(|| crate::i18n::t("Choose a folder", "フォルダーを選んでください").to_string())?;
+            let r = s.execute("captions.exportAll", json!({"dir": dir, "format": p["format"]})).map_err(|e| e.to_string())?;
+            app.ui.status = crate::tf!("Exported {} caption files", "字幕ファイルを {} 個書き出しました", r["files"].as_array().map_or(0, Vec::len));
+            Ok(None)
+        }
         "sequence.makeCover" => {
             let mut q = json!({"candidates": p["candidates"].as_f64().unwrap_or(12.0).round().clamp(1.0, 48.0) as u64});
             if let Some(t) = p["title"].as_str().filter(|t| !t.trim().is_empty()) {
@@ -1383,6 +1468,14 @@ pub fn auto_edit_params(p: &Value) -> Value {
     }
     if p["thumbnails"] == true {
         q["thumbnails"] = json!(p["thumbnailsCount"].as_f64().unwrap_or(3.0).round().clamp(1.0, 6.0));
+    }
+    // "en, ko" -> ["en", "ko"]
+    if p["translate"] == true {
+        let langs: Vec<&str> =
+            p["translateLanguages"].as_str().unwrap_or_default().split([',', ' ', '、', ';']).map(str::trim).filter(|l| !l.is_empty()).take(8).collect();
+        if !langs.is_empty() {
+            q["translate"] = json!(langs);
+        }
     }
     q["vertical"] = match p["vertical"].as_str() {
         Some(a @ ("9:16" | "1:1" | "4:5")) => json!(a),
