@@ -36,7 +36,10 @@
 //! 9. **vertical**: a 9:16 / 1:1 / 4:5 version with captions styled for it (`sequence.makeShort`
 //!    without removing silence again, since that already happened);
 //! 10. **cover**: `cover` = a PNG path (or `true` for one beside the project, else beside the first clip): see `makeCover`;
-//! 11. **thumbnails**: `thumbnails` = how many candidates (`sequence.makeThumbnails`), in the same folder.
+//! 11. **thumbnails**: `thumbnails` = how many candidates (`sequence.makeThumbnails`), in the same folder;
+//! 12. **description**: `description` = `true` or a path: the video description text (`sequence.writeDescription`);
+//! 13. **export**: `export` = `true` (YouTube and Shorts) or a list of platforms: one file each (`export.forPlatforms`),
+//!     the 9:16 version of step 9 used for the vertical ones.
 //!
 //! Also: `karaoke` (the style's choice by default) lights up the word being spoken in the
 //! captions, and with two or more speakers in the transcript their captions get their own colour
@@ -272,7 +275,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
             label: "Auto Edit…",
             menu: &["Sequence"],
             shortcut: None,
-            params: r#"{"media":[path]?,"items":[id]?,"order":"captured"|"name"|"given"="captured","style":"talk"|"game"|"variety"|"cooking"|"travel"|"unboxing"="talk","name":str?,"removeSilence":bool=true,"thresholdDb":f64?,"minSeconds":f64?,"keepSeconds":f64?,"transcribe":bool=true,"language":"auto"|"ja"|"zh"|"en"|ISO 639-1?,"removeFillers":bool?,"captions":bool=true,"transitions":bool=true,"look":bool|"<Lumetri preset>"=true,"music":path|folder?,"musicLufs":f64?,"duck":bool=true,"beatSync":bool?,"narration":str?,"voice":str?,"zoomCuts":bool|f64?,"chapters":bool|path=false,"highlight":bool|15..180=false,"shorts":bool|1..10=false,"hook":bool|2..15=false,"broll":folder|path|[path]?,"karaoke":bool?,"speakerCaptions":bool=true,"thumbnails":bool|1..6=false,"vertical":false|"9:16"|"1:1"|"4:5"=false,"cover":bool|path?,"coverTitle":str?,"project":path?}"#,
+            params: r#"{"media":[path]?,"items":[id]?,"order":"captured"|"name"|"given"="captured","style":"talk"|"game"|"variety"|"cooking"|"travel"|"unboxing"="talk","name":str?,"removeSilence":bool=true,"thresholdDb":f64?,"minSeconds":f64?,"keepSeconds":f64?,"transcribe":bool=true,"language":"auto"|"ja"|"zh"|"en"|ISO 639-1?,"removeFillers":bool?,"captions":bool=true,"transitions":bool=true,"look":bool|"<Lumetri preset>"=true,"music":path|folder?,"musicLufs":f64?,"duck":bool=true,"beatSync":bool?,"narration":str?,"voice":str?,"zoomCuts":bool|f64?,"chapters":bool|path=false,"highlight":bool|15..180=false,"shorts":bool|1..10=false,"hook":bool|2..15=false,"broll":folder|path|[path]?,"karaoke":bool?,"speakerCaptions":bool=true,"thumbnails":bool|1..6=false,"vertical":false|"9:16"|"1:1"|"4:5"=false,"cover":bool|path?,"coverTitle":str?,"description":bool|path=false,"export":bool|[target]=false,"project":path?}"#,
             enabled: always,
             run: auto_edit,
             journal: true,
@@ -650,6 +653,19 @@ fn auto_edit(s: &mut Session, p: &Value) -> Result<Value> {
                 .ok_or_else(|| bad(CMD, format!("`{k}` must be true, false or a number from 1 to {max}"))),
         }
     };
+    // `description`: write the video description text (a path, or beside the project / first clip)
+    let description: Option<Option<String>> = match p.get("description") {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => None,
+        Some(Value::Bool(true)) => Some(None),
+        Some(Value::String(path)) if !path.is_empty() => Some(Some(path.clone())),
+        Some(_) => return Err(bad(CMD, "`description` must be true, false or a text file path")),
+    };
+    // `export`: one file per platform at the end (true = YouTube and Shorts)
+    let export: Option<Vec<&'static str>> = match p.get("export") {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => None,
+        Some(Value::Bool(true)) => Some(crate::publish::DEFAULT_TARGETS.to_vec()),
+        Some(v) => Some(crate::publish::parse_targets(v, CMD)?.iter().map(|t| t.id).collect()),
+    };
     let shorts = count_p("shorts", 10.0)?;
     let thumbnails = count_p("thumbnails", 6.0)?;
     let media = strs_p(p, "media");
@@ -981,10 +997,63 @@ fn auto_edit(s: &mut Session, p: &Value) -> Result<Value> {
                 Err(e) => skipped.push(format!("thumbnails: {e}")),
             }
         }
+        // 12. the description text and 13. one export per platform, from the main edit
+        let mut description_out = Value::Null;
+        let mut export_out = Value::Null;
+        if description.is_some() || export.is_some() {
+            let project = str_p(p, "project").filter(|x| !x.is_empty()).map(str::to_string);
+            let dir = project
+                .or_else(|| info.first().and_then(|x| item_path(s, x.0)))
+                .and_then(|f| std::path::Path::new(&f).parent().map(|d| d.to_string_lossy().into_owned()));
+            let before = s.state.active_sequence;
+            s.execute("sequence.open", json!({"item": seq.0}))?;
+            if let Some(path) = &description {
+                let mut q = json!({});
+                match (path, &dir) {
+                    (Some(path), _) => q["path"] = json!(path),
+                    (None, Some(d)) => {
+                        q["path"] = json!(std::path::Path::new(d).join(format!("{} description.txt", file_safe(&name))).to_string_lossy());
+                    }
+                    (None, None) => {}
+                }
+                match s.execute("sequence.writeDescription", q) {
+                    Ok(r) => {
+                        description_out = r["path"].clone();
+                        steps.push(json!({"step": "description", "path": r["path"], "chapters": r["chapters"].as_array().map(Vec::len)}));
+                    }
+                    Err(e) => skipped.push(format!("description: {e}")),
+                }
+            }
+            if let Some(targets) = &export {
+                let mut q = json!({"targets": targets, "sequence": seq.0, "name": name, "thumbnails": false});
+                if vertical == Some("9:16") && out_seq != seq {
+                    q["shortSequence"] = json!(out_seq.0);
+                }
+                if let Some(d) = &dir {
+                    q["dir"] = json!(d);
+                }
+                match s.execute("export.forPlatforms", q) {
+                    Ok(r) => {
+                        export_out = r["files"].clone();
+                        steps.push(json!({"step": "export", "files": r["files"].as_array().map(|a| a.iter().map(|x| x["path"].clone()).collect::<Vec<_>>())}));
+                        for e in r["skipped"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                            skipped.push(format!("export: {e}"));
+                        }
+                    }
+                    Err(e) => skipped.push(format!("export: {e}")),
+                }
+            }
+            if let Some(b) = before {
+                s.execute("sequence.open", json!({"item": b.0}))?;
+            }
+        }
         let duration = s.project.sequence(seq).map(|q| q.duration()).unwrap_or_default();
-        Ok(json!({"sequence": seq.0, "output": out_seq.0, "name": name, "style": st.id, "order": order, "clips": clips,
+        let mut result = json!({"sequence": seq.0, "output": out_seq.0, "name": name, "style": st.id, "order": order, "clips": clips,
                   "duration": duration.0, "seconds": duration.seconds(), "steps": steps, "skipped": skipped, "cover": cover_out, "highlight": highlight_out,
-                  "shorts": shorts_out, "thumbnails": thumbs_out}))
+                  "shorts": shorts_out, "thumbnails": thumbs_out});
+        result["description"] = description_out;
+        result["export"] = export_out;
+        Ok(result)
     })();
     match built {
         Ok(mut r) => {

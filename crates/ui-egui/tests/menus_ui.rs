@@ -536,3 +536,63 @@ fn finishing_touch_dialogs() {
     let st = &d.app().session.active_sequence().unwrap().caption_tracks[0].style;
     assert!(st.speaker_colors && st.speaker_sides);
 }
+
+/// File ▸ Export ▸ Export for Platforms… and Sequence ▸ Write Video Description…: their dialogs,
+/// the sites ticked, and the description written from the dialog.
+#[test]
+fn publishing_dialogs() {
+    let mut d = Driver::new();
+    let menus = d.ok("ui.menu.list", json!({}));
+    let find = |id: &str| menus.as_array().unwrap().iter().find(|m| m["id"] == id).cloned().unwrap_or_else(|| panic!("{id} not in menus"));
+    assert_eq!(find("export.forPlatforms")["path"], json!(["File", "Export"]));
+    assert_eq!(find("export.forPlatforms")["label"], "Export for Platforms…");
+    assert_eq!(find("sequence.writeDescription")["path"], json!(["Sequence"]));
+    assert_eq!(d.menu("export.forPlatforms")["dialog"], "exportForPlatforms");
+    for k in ["youtube", "shorts", "tiktok", "instagramReels", "instagramFeed", "x", "dir", "dir.browse", "name", "thumbnails", "ok", "cancel"] {
+        let id = format!("exportForPlatforms.{k}");
+        assert!(d.has(&id), "{id}");
+    }
+    // no site ticked: the dialog stays open with a message and nothing is exported
+    for k in ["youtube", "shorts"] {
+        d.click(&format!("exportForPlatforms.{k}"));
+    }
+    let jobs0 = d.app().session.jobs.len();
+    d.click("exportForPlatforms.ok");
+    assert!(d.dialog_open(), "needs a site");
+    assert_eq!(d.app().session.jobs.len(), jobs0);
+    d.click("exportForPlatforms.cancel");
+    assert!(!d.dialog_open());
+    assert_eq!(filmcraft_ui_egui::panels::menu_dialogs::export_targets(&json!({"x": true, "youtube": true, "tiktok": false}), ""), ["youtube", "x"]);
+    assert_eq!(filmcraft_ui_egui::panels::menu_dialogs::export_targets(&json!({"export_shorts": true}), "export_"), ["shorts"]);
+
+    assert_eq!(d.menu("sequence.writeDescription")["dialog"], "writeDescription");
+    for k in ["title", "summary", "maxSummary", "chapters", "credits", "hashtags", "path", "ok", "cancel"] {
+        let id = format!("writeDescription.{k}");
+        assert!(d.has(&id), "{id}");
+    }
+    let dir = std::env::temp_dir().join(format!("filmcraft-menus-desc-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("description.txt");
+    d.ok("ui.set", json!({"menuDialog": {"path": file.to_string_lossy(), "title": "My video", "chapters": false}}));
+    d.click("writeDescription.ok");
+    assert!(!d.dialog_open(), "{:?}", d.app().ui.status);
+    assert!(std::fs::read_to_string(&file).unwrap().starts_with("My video\n"));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // Auto Edit: the two new check boxes, and the sites that go with Export
+    assert_eq!(d.menu("sequence.autoEdit")["dialog"], "autoEdit");
+    for id in ["autoEdit.description", "autoEdit.export"] {
+        assert!(d.has(id), "{id}");
+    }
+    assert!(!d.has("autoEdit.export_youtube"));
+    d.click("autoEdit.export");
+    for id in ["autoEdit.export_youtube", "autoEdit.export_shorts", "autoEdit.export_x"] {
+        assert!(d.has(id), "{id}");
+    }
+    d.click("autoEdit.cancel");
+    let q =
+        filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({"description": true, "export": true, "export_youtube": true, "export_tiktok": true}));
+    assert_eq!((q["description"].clone(), q["export"].clone()), (json!(true), json!(["youtube", "tiktok"])));
+    let q = filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({"export": true}));
+    assert!(q.get("export").is_none() && q.get("description").is_none(), "{q}");
+}
