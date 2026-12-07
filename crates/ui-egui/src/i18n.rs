@@ -1681,6 +1681,14 @@ fn tr_settings_ja(s: &str) -> &str {
         "Auto" => "自動",
         "On" => "オン",
         "Off" => "オフ",
+        // --- Media Analysis ▸ Caption translation ---
+        "Caption translation" => "字幕の翻訳",
+        "Translation engine" => "翻訳エンジン",
+        "LibreTranslate address" => "LibreTranslate のアドレス",
+        "Ollama address" => "Ollama のアドレス",
+        "OpenAI-compatible server address" => "OpenAI 互換サーバーのアドレス",
+        "Translation model" => "翻訳モデル",
+        "OpenAI-compatible server (LM Studio…)" => "OpenAI 互換サーバー（LM Studio など）",
         _ => tr_ja(s),
     }
 }
@@ -1967,7 +1975,6 @@ fn tr_ui_ja(s: &str) -> &str {
         "Engine:" => "エンジン:",
         "Server address:" => "サーバーのアドレス:",
         "Model:" => "モデル:",
-        "Folder:" => "フォルダー:",
         "Chinese (Simplified)" => "中国語（簡体字）",
         "Chinese (Traditional)" => "中国語（繁体字）",
         "Indonesian" => "インドネシア語",
@@ -2677,7 +2684,7 @@ mod tests {
                 || s.ends_with(" fps")
                 || s.contains("% HLG")
                 || ["+ Cmd", "+ Opt", "Dynamic Link", "Whisper"].iter().any(|k| s.starts_with(k))
-                || ["AivisSpeech", "VOICEVOX"].contains(&s)
+                || ["AivisSpeech", "VOICEVOX", "LibreTranslate", "Ollama"].contains(&s)
         };
         let mut missing: Vec<&str> = words.into_iter().filter(|w| !kept(w) && tr_settings_ja(w).is_ascii()).collect();
         missing.sort_unstable();

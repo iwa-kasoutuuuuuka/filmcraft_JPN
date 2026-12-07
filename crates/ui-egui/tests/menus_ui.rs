@@ -695,7 +695,9 @@ fn publishing_dialogs() {
         assert!(d.has(id), "{id}");
     }
     assert!(!d.has("autoEdit.export_youtube"));
-    d.click("autoEdit.export");
+    // set rather than clicked: the box sits below the fold of the dialog's scroll area
+    d.ok("ui.set", json!({"menuDialog": {"export": true}}));
+    d.frames(2);
     for id in ["autoEdit.export_youtube", "autoEdit.export_shorts", "autoEdit.export_x"] {
         assert!(d.has(id), "{id}");
     }
@@ -795,6 +797,14 @@ fn auto_edit_fields_are_the_inverse_of_the_parameters() {
         "highlight": true, "highlightSeconds": 60.0, "karaoke": true, "speakerCaptions": false, "hook": true, "hookSeconds": 9.0, "broll": "D:/b",
         "shorts": true, "shortsCount": 4.0, "thumbnails": true, "thumbnailsCount": 2.0, "endScreen": true, "endScreenOptions": null, "extra": {},
     });
+    // the fields of retakes, multi-camera, reactions, translation and publishing
+    let more = json!({
+        "retakes": false, "multicam": true, "reactions": true, "sfxFolder": "D:/s", "translate": true, "translateLanguages": "en, ko",
+        "description": true, "export": true, "export_youtube": false, "export_shorts": true, "export_tiktok": true,
+        "export_instagramReels": false, "export_instagramFeed": false, "export_x": false,
+    });
+    let mut fields = fields;
+    fields.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
     let params = auto_edit_params(&fields);
     assert_eq!(auto_edit_fields(&params), fields, "{params}");
     // the defaults too (an empty setting is the dialog's defaults)
