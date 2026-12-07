@@ -68,6 +68,7 @@ pub mod speech_synth;
 pub mod sync;
 pub mod text_style;
 pub mod transcript;
+pub mod translate;
 pub mod trim;
 pub mod vertical;
 pub mod voiceover;
@@ -396,6 +397,9 @@ pub struct Session {
     /// Speech synthesiser for `speech.synthesize` (None = the Qwen3-TTS helper script run as an
     /// external process). Hosts and tests install one here.
     pub synthesizer: Option<Arc<dyn filmcraft_speech::Synthesizer>>,
+    /// How caption translation reaches a local translation server (None = the built-in HTTP
+    /// client). Hosts and tests install one here.
+    pub http_json: Option<Arc<dyn translate::HttpJson>>,
     /// The Events panel log: failed commands, job results, auto-save errors, messages.
     pub log: panels::EventLog,
     /// Media Browser navigation (directory, back / forward history, selected files).
@@ -511,6 +515,7 @@ impl Session {
             stepped: Vec::new(),
             transcriber: None,
             synthesizer: None,
+            http_json: None,
             log: Default::default(),
             browser: Default::default(),
             exec_depth: 0,
@@ -1145,6 +1150,8 @@ mod tests;
 mod text_style_tests;
 #[cfg(test)]
 mod transcript_tests;
+#[cfg(test)]
+mod translate_tests;
 #[cfg(test)]
 mod trim_tests;
 #[cfg(test)]

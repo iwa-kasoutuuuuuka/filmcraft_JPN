@@ -1125,6 +1125,7 @@ filmcraft-cli --demo --no-project export out.mp4   # the video only
 | **日本語のフィラー除去** | シーケンス ➔ 文字起こし ➔ フィラーワードを削除 | `transcript.removeFillers` | 「えー」「えーと」「えっと」「あのー」「うーん」などを一括で詰めます。 |
 | **言い直しの削除** | シーケンス ➔ 文字起こし ➔ 言い直しを削除 | `transcript.removeRepeats` | 「今日は、今日はですね」のような言い直しで、前のテイクを消して最後のテイクを残します。`transcript.findRepeats` で削除せずに確認できます。 |
 | **英語字幕** | シーケンス ➔ 文字起こし ➔ 英語字幕を作成 | `transcript.createTranslatedCaptions` | 日本語などの音声を英語に翻訳した字幕トラックを作ります。 |
+| **字幕を翻訳** | シーケンス ▸ 文字起こし ▸ 字幕を翻訳… / すべての字幕を書き出す… | `captions.translate` / `captions.translationSource` / `captions.exportAll` | 字幕トラックを好きな言語(英語・中国語簡体/繁体・韓国語・スペイン語・フランス語・ドイツ語・ポルトガル語・インドネシア語・タイ語・ベトナム語など)に翻訳し、同じタイミングとスタイルの新しいトラックにします。自分のパソコンで動かす LibreTranslate、Ollama / LM Studio のほか、MCP 経由で AI エージェントが渡した訳文も使えます。「すべての字幕を書き出す」は字幕トラックごとに SRT / WebVTT を書き出します。自動編集にも `translate` があります。詳細は [`docs/auto-edit.md`](docs/auto-edit.md)。 |
 | **話者で色分け** | テキスト ➔ キャプション ➔ 話者で色分け | `captions.setStyle` | 話者ごとに字幕の文字色を変えます(2 人目以降は黄・水色・緑…)。 |
 | **YouTube 用チャプター** | マーカー ➔ YouTube 用チャプターをコピー | `markers.exportChapters` | チャプターマーカーを「0:00 オープニング」形式でクリップボードにコピーします。 |
 | **ビートマーカー** | マーカー ➔ ビートにマーカーを追加 | `markers.addBeats` | 選択した音楽クリップのビートにマーカーを打ちます。 |
@@ -1180,6 +1181,7 @@ Every feature is available both from the menus and by command ID (CLI / agents),
 | **Japanese filler removal** | Sequence ➔ Transcript ➔ Remove Filler Words | `transcript.removeFillers` | Closes up fillers such as 「えー」「えーと」「えっと」「あのー」「うーん」 in one go. |
 | **Remove repeated takes** | Sequence ➔ Transcript ➔ Remove Repeats | `transcript.removeRepeats` | For restarts like 「今日は、今日はですね」, removes the earlier take and keeps the last one. `transcript.findRepeats` lets you review them without deleting. |
 | **English captions** | Sequence ➔ Transcript ➔ Create English Captions | `transcript.createTranslatedCaptions` | Creates a caption track translating Japanese (or other) speech into English. |
+| **Translate captions** | Sequence ▸ Transcript ▸ Translate Captions… / Export All Captions… | `captions.translate` / `captions.translationSource` / `captions.exportAll` | Translates a caption track into any language (en, zh-Hans, zh-Hant, ko, es, fr, de, pt, id, th, vi…) as a new track with the same timings and style: through a local LibreTranslate or Ollama / LM Studio server, or lines an AI agent supplies over MCP. Export All Captions writes one SRT / WebVTT file per track. Auto Edit has a `translate` option. See [`docs/auto-edit.md`](docs/auto-edit.md). |
 | **Color by speaker** | Text ➔ Captions ➔ Color by Speaker | `captions.setStyle` | Gives each speaker a different caption text color (yellow, cyan, green… from the second speaker on). |
 | **YouTube chapters** | Markers ➔ Copy YouTube Chapters | `markers.exportChapters` | Copies chapter markers to the clipboard in the "0:00 Opening" format. |
 | **Beat markers** | Markers ➔ Add Markers at Beats | `markers.addBeats` | Adds markers at the beats of the selected music clip. |

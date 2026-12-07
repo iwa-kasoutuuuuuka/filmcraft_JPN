@@ -26,6 +26,9 @@ Engine: `crates/engine/src/auto_edit.rs`. Dialog: `crates/ui-egui/src/panels/men
 | `sequence.addReactions` | Sequence ▸ Add Reaction Effects… | at each shout / laugh / exclamation: a sound effect on an audio track, a Motion scale punch-in on the V1 clip and an emphasized caption (`sfx`, `zoom`, `zoomScale`, `emphasis`, `minGapSeconds`, `max`, `words`, `sfxFolder`, `dir`, `sfxDb`) |
 | `sequence.makeThumbnails` | Sequence ▸ Make Thumbnail Candidates… | the `count` (1–6) most striking frames that are not near each other, as PNGs with an optional big `title` |
 | `captions.styleBySpeaker` | Sequence ▸ Transcript ▸ Caption Colours by Speaker… | each speaker's captions in their own colour (`colors`) and, with two speakers, left and right (`sides`) |
+| `captions.translate` | Sequence ▸ Transcript ▸ Translate Captions… | a caption track (`track`) translated into `language` as a new track named after the language ("English", "中文", "한국어"), same timings and style, no word timings; one undo step ("Translate Captions") |
+| `captions.translationSource` | — | the blocks of a track (`index`, `start`, `end`, `text`) for an agent to translate |
+| `captions.exportAll` | Sequence ▸ Transcript ▸ Export All Captions… | one `<sequence>.<lang>.srt` (or `.vtt`) per caption track in `dir` |
 
 `crates/engine/src/highlights.rs` holds the jump-cut zoom, chapters, highlights and the hook;
 `crates/engine/src/finishing.rs` the B-roll, thumbnails and captions by speaker;
@@ -69,6 +72,14 @@ that cannot run is listed in `skipped` while the rest still happens.
    is drawn in the highlight colour (`captions.setStyle {karaoke, highlightColor}`). With two or
    more speakers in the transcript (`speakerCaptions`, default on), each speaker's captions get
    their own colour and the first two their own side (`captions.styleBySpeaker`).
+   **Translated captions** (`translate`: a language code or a list, `"en"` or `["en", "ko"]`,
+   at most 8) — `captions.translate` for each language right after the captions: a new caption
+   track per language with the captions' timings and style, lines re-broken for the language.
+   The engine is the one chosen in Settings ▸ Media Analysis ▸ Caption translation (or
+   `translateEngine`, `translateUrl`, `translateModel`); for an agent that translates itself,
+   `translateLines: {"en": ["line per caption block", …]}` (the blocks are
+   `captions.translationSource`). With no engine, or a server that cannot be reached, the language
+   is listed in `skipped` and the rest still happens.
 5. **Transitions** (`transitions`) — the style's transition only where one source clip meets the
    next, never on the jump cuts inside a clip.
    **Jump-cut zoom** (`zoomCuts`: `true`, `false` or a scale in %) — the talk (110 %), gaming
@@ -156,6 +167,36 @@ that cannot run is listed in `skipped` while the rest still happens.
 contrast, colour and detail (dark, washed-out and flat frames score low). With `title`, a bold
 outlined text graphic (white, or `titleColor`) is put over the frame only for the picture; the
 sequence is left as it was.
+
+## Translated captions
+
+`captions.translate {track?, language, engine?, lines?, url?, model?, source?, name?, wrap?, maxChars?}`
+makes a new caption track from an existing one (the first when `track` is not given):
+
+| `engine` | translations come from |
+|---|---|
+| `agent` (the default when `lines` is given) | `lines`: one string per caption block, in order. `captions.translationSource` lists the blocks; a different count is an error |
+| `libretranslate` | a LibreTranslate server, `POST {url}/translate {q, source, target, format:"text"}` (default `http://127.0.0.1:5000`) |
+| `ollama`, `openai` | an OpenAI-compatible chat endpoint, `POST {url}/v1/chat/completions` (Ollama `http://127.0.0.1:11434`, others such as LM Studio `http://127.0.0.1:1234`), with `model` |
+| `http` | whichever of the three Settings ▸ Media Analysis ▸ Caption translation chose |
+| `speech` | the speech model's own audio-to-English translation (`language: "en"` only) |
+
+The servers are plain `http://` ones on this computer or network. Several blocks go in one request
+(at most 20 lines, 4000 characters) as numbered lines; the numbered answer is parsed back, an extra
+line is ignored and a line the model left out is asked for once more. If a server cannot be
+reached, answers an error or leaves lines untranslated, the command fails with a message that
+names the server and the project is not changed.
+
+The new track is called after the language (`en` English, `zh-Hans` 中文, `zh-Hant` 繁體中文, `ko`
+한국어, `es`, `fr`, `de`, `pt`, `id`, `th`, `vi`; any other BCP-47 tag works), carries it as its
+`language`, has the source's timings, speakers and style, and no word timings (so it is never
+karaoke). `wrap: true` re-breaks each caption's lines for the language at `maxChars` columns
+(default 42; a Japanese, Chinese or Korean character is two). The engine reaches servers through
+`Session::http_json` (`translate::HttpJson`), which tests and hosts can replace.
+
+`captions.exportAll {dir, format: "srt" | "vtt"}` writes `<sequence>.<language>.srt` for every
+caption track that has captions (a second track of the same language gets `-2`), for uploading
+subtitles in several languages.
 
 ## Driving it from an agent
 

@@ -57,6 +57,11 @@
 //! (by audio, else timecode), made into one multi-camera clip, cut between the angles
 //! (`multicam.autoSwitch`: by each camera's microphone or, for one shared microphone, by the
 //! transcript's speakers) and the rest of the pipeline runs on that: see [`crate::auto_edit_multicam`].
+//! `translate` (a language code or a list: `"en"`, `["en", "ko"]`) puts the captions into other
+//! languages, one new caption track each, right after the captions (`captions.translate`; engine
+//! from Settings ▸ Media Analysis ▸ Caption translation, or `translateEngine` / `translateUrl` /
+//! `translateModel`, or `translateLines`: language → one translated line per caption block, for an
+//! agent that translates itself). Without an engine the step is listed in `skipped`.
 //!
 //! `project: "path.fcproj"` saves the project afterwards.
 //!
@@ -303,7 +308,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
             label: "Auto Edit…",
             menu: &["Sequence"],
             shortcut: None,
-            params: r#"{"media":[path]?,"items":[id]?,"order":"captured"|"name"|"given"="captured","style":"talk"|"game"|"variety"|"cooking"|"travel"|"unboxing"="talk","name":str?,"removeSilence":bool=true,"thresholdDb":f64?,"minSeconds":f64?,"keepSeconds":f64?,"transcribe":bool=true,"language":"auto"|"ja"|"zh"|"en"|ISO 639-1?,"removeFillers":bool?,"retakes":bool?,"multicam":bool=false,"multicamBy":"auto"|"audio"|"speaker"="auto","multicamSync":"auto"|"audio"|"timecode"|"in"="auto","wideCamera":0..16?,"speakers":{"name":camera}?,"captions":bool=true,"transitions":bool=true,"look":bool|"<Lumetri preset>"=true,"music":path|folder?,"musicLufs":f64?,"duck":bool=true,"beatSync":bool?,"narration":str?,"voice":str?,"zoomCuts":bool|f64?,"chapters":bool|path=false,"highlight":bool|15..180=false,"shorts":bool|1..10=false,"hook":bool|2..15=false,"broll":folder|path|[path]?,"karaoke":bool?,"reactions":bool|{sfx,zoom,emphasis,zoomScale,minGapSeconds,max,words,dir,sfxDb}?,"sfxFolder":folder?,"speakerCaptions":bool=true,"thumbnails":bool|1..6=false,"vertical":false|"9:16"|"1:1"|"4:5"=false,"cover":bool|path?,"coverTitle":str?,"project":path?}"#,
+            params: r#"{"media":[path]?,"items":[id]?,"order":"captured"|"name"|"given"="captured","style":"talk"|"game"|"variety"|"cooking"|"travel"|"unboxing"="talk","name":str?,"removeSilence":bool=true,"thresholdDb":f64?,"minSeconds":f64?,"keepSeconds":f64?,"transcribe":bool=true,"language":"auto"|"ja"|"zh"|"en"|ISO 639-1?,"removeFillers":bool?,"retakes":bool?,"multicam":bool=false,"multicamBy":"auto"|"audio"|"speaker"="auto","multicamSync":"auto"|"audio"|"timecode"|"in"="auto","wideCamera":0..16?,"speakers":{"name":camera}?,"captions":bool=true,"transitions":bool=true,"look":bool|"<Lumetri preset>"=true,"music":path|folder?,"musicLufs":f64?,"duck":bool=true,"beatSync":bool?,"narration":str?,"voice":str?,"zoomCuts":bool|f64?,"chapters":bool|path=false,"highlight":bool|15..180=false,"shorts":bool|1..10=false,"hook":bool|2..15=false,"broll":folder|path|[path]?,"karaoke":bool?,"reactions":bool|{sfx,zoom,emphasis,zoomScale,minGapSeconds,max,words,dir,sfxDb}?,"sfxFolder":folder?,"speakerCaptions":bool=true,"translate":"en"|["en","ko",…]?,"translateEngine":"libretranslate"|"ollama"|"openai"?,"translateLines":{lang:[str]}?,"translateUrl":str?,"translateModel":str?,"thumbnails":bool|1..6=false,"vertical":false|"9:16"|"1:1"|"4:5"=false,"cover":bool|path?,"coverTitle":str?,"project":path?}"#,
             enabled: always,
             run: auto_edit,
             journal: true,
@@ -677,6 +682,7 @@ fn auto_edit(s: &mut Session, p: &Value) -> Result<Value> {
         crate::reactions::parse(r, CMD)?;
     }
     let speaker_captions = flag(p, "speakerCaptions", true)?;
+    let translate_langs = crate::translate::auto_languages(p, CMD)?;
     let hook: Option<f64> = match p.get("hook") {
         None | Some(Value::Null) | Some(Value::Bool(false)) => None,
         Some(Value::Bool(true)) => Some(5.0),
@@ -867,6 +873,8 @@ fn auto_edit(s: &mut Session, p: &Value) -> Result<Value> {
                 skipped.push("captions: no transcript (install a speech model, or bring one with transcript.set)".into());
             }
         }
+        // 4b. the captions in other languages, as tracks of their own
+        crate::translate::auto_step(s, p, &translate_langs, &mut steps, &mut skipped);
 
         // 5. transitions where one source clip meets the next
         if transitions && let Some((effect, frames)) = st.transition {

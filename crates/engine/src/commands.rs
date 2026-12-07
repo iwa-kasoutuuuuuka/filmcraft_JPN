@@ -2440,6 +2440,7 @@ fn build() -> Vec<CommandSpec> {
     v.extend(crate::highlights::commands());
     v.extend(crate::finishing::commands());
     v.extend(crate::reactions::commands());
+    v.extend(crate::translate::commands());
     v.extend(crate::panels::commands());
     v.extend(crate::scopes::commands());
     v.extend(crate::remix::commands());
