@@ -46,15 +46,22 @@ pub fn temp_path(out: &Path) -> PathBuf {
     out.with_file_name(name)
 }
 
-/// Move a finished temporary fixture into place. Another test process may have published the same
-/// fixture first: on Windows the rename then fails ("access denied" while that process reads it)
-/// instead of replacing it, so an existing `out` counts as success and `tmp` is dropped.
+/// Move a finished temporary fixture into place without ever replacing a published one: the first
+/// publisher wins and later ones drop their `tmp` (an existing non-empty `out` counts as success).
+///
+/// Never replacing matters because encoders are not always deterministic (x265 with many worker
+/// threads under load emits a different stream now and then): if a second, different encode
+/// replaced `out` after a reference decode had been made from the first, the pair would no longer
+/// match. The no-replace publish is a hard link (atomic, fails when `out` exists); where the file
+/// system has no hard links it falls back to a rename when `out` is still absent.
 pub fn publish(tmp: &Path, out: &Path) -> bool {
-    if std::fs::rename(tmp, out).is_ok() {
-        return true;
-    }
+    let linked = match std::fs::hard_link(tmp, out) {
+        Ok(()) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => false,
+        Err(_) => !out.exists() && std::fs::rename(tmp, out).is_ok(),
+    };
     let _ = std::fs::remove_file(tmp);
-    std::fs::metadata(out).is_ok_and(|m| m.len() > 0)
+    linked || std::fs::metadata(out).is_ok_and(|m| m.len() > 0)
 }
 
 /// Return `out` if it already exists (non-empty); otherwise run `make(tmp)` on a [`temp_path`]
@@ -142,5 +149,43 @@ mod tests {
         // cached: the generator is not called again
         let p2 = generate(&out, |_| panic!("regenerated")).unwrap();
         assert_eq!(p, p2);
+    }
+
+    /// Regression: `publish` used to rename over an existing fixture, so two test threads that
+    /// generated the same fixture with a non-deterministic encoder (x265 on 32 busy cores) could
+    /// leave a stream next to a reference decoded from the other stream (HEVC `bframes`
+    /// "mismatch at (64,0)" in WSL). The first published file must stay.
+    #[test]
+    fn publish_never_replaces_an_existing_fixture() {
+        let dir = std::env::temp_dir().join(format!("filmcraft-testkit-pub-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("f.hevc");
+        let _ = std::fs::remove_file(&out);
+        let first = temp_path(&out);
+        std::fs::write(&first, b"first encode").unwrap();
+        assert!(publish(&first, &out));
+        assert!(!first.exists());
+        let second = temp_path(&out);
+        std::fs::write(&second, b"second, different encode").unwrap();
+        assert!(publish(&second, &out));
+        assert!(!second.exists(), "the losing temporary file is removed");
+        assert_eq!(std::fs::read(&out).unwrap(), b"first encode");
+        // Many concurrent publishers: exactly one content wins and stays.
+        let _ = std::fs::remove_file(&out);
+        let handles: Vec<_> = (0..8)
+            .map(|i| {
+                let out = out.clone();
+                std::thread::spawn(move || {
+                    let tmp = temp_path(&out);
+                    std::fs::write(&tmp, format!("encode {i}")).unwrap();
+                    assert!(publish(&tmp, &out));
+                    std::fs::read(&out).unwrap()
+                })
+            })
+            .collect();
+        let seen: Vec<Vec<u8>> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        assert!(seen.windows(2).all(|w| w[0] == w[1]), "every publisher reads the same fixture");
+        assert_eq!(std::fs::read(&out).unwrap(), seen[0]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
