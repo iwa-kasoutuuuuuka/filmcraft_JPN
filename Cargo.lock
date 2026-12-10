@@ -1901,6 +1901,7 @@ dependencies = [
  "filmcraft-mxf",
  "filmcraft-ogg",
  "filmcraft-platform",
+ "filmcraft-testkit",
  "filmcraft-time",
  "serde_json",
  "tokio",
@@ -2430,6 +2431,7 @@ name = "filmcraft-vp9"
 version = "0.2.0"
 dependencies = [
  "filmcraft-bitstream",
+ "filmcraft-testkit",
  "rayon",
  "thiserror 2.0.21",
 ]
