@@ -24,7 +24,9 @@ pub(crate) fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
                 eprintln!("SKIPPED (gpu): software adapter {} (FILMCRAFT_GPU_TESTS_ON_CPU=1 runs these anyway)", adapter.get_info().name);
                 return None;
             }
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()
+            // (with the features GPU-resident pictures use, as the app asks for them)
+            let desc = wgpu::DeviceDescriptor { required_features: crate::external::wanted_features(adapter.features()), ..Default::default() };
+            pollster::block_on(adapter.request_device(&desc)).ok()
         })
         .clone()
 }

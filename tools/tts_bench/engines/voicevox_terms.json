@@ -1,0 +1,1138 @@
+{
+ "engine": "VOICEVOX ENGINE",
+ "engineVersion": "0.26.1",
+ "source": "GET /speakers and GET /speaker_info?speaker_uuid=... field `policy`, as served by the engine",
+ "creditFormatNote": "The credit is quoted from each policy: 「VOICEVOX:<name>」 (a few add a CV name or a note). The per-character terms URL in termsUrl is the binding text; the policy above it is the engine's summary.",
+ "commercialValues": {
+  "yes": "commercial and non-commercial use allowed with the credit",
+  "yes-with-conditions": "allowed with the credit, plus a stated exclusion or a prior check for companies/corporate use (see conditions)",
+  "no-noncommercial-only": "non-commercial (incl. personal streaming) with the credit; other commercial use needs prior confirmation from the rights holder"
+ },
+ "engineTerms": {
+  "file": "resources/engine_manifest_assets/terms_of_service.md (inside the engine)",
+  "text": "# VOICEVOX エンジンの利用規約\n\n## 許諾内容\n\n1. 商用・非商用問わず利用することができます\n2. アプリケーションに組み込んで再配布することができます\n3. 作成された音声を利用する際は、各音声ライブラリの規約に従ってください\n4. 作成された音声の利用を他者に許諾する際は、当該他者に対し本許諾内容の 3 及び 4 の遵守を義務付けてください\n\n## 禁止事項\n\n- 逆コンパイル・リバースエンジニアリング及びこれらの方法の公開すること\n- 製作者または第三者に不利益をもたらす行為\n- 公序良俗に反する行為\n\n## 免責事項\n\n本ソフトウェアにより生じた損害・不利益について、製作者は一切の責任を負いません。\n\n## その他\n\nご利用の際は VOICEVOX を利用したことがわかるクレジット表記が必要です。\n",
+  "summary": "Engine itself: commercial and non-commercial use allowed; redistribution inside applications allowed; generated audio must follow each voice library's terms; a credit that shows VOICEVOX was used is required; no decompiling or reverse engineering."
+ },
+ "engineLicence": {
+  "code": "LGPL-3.0, or a separate commercial licence without source disclosure (dual; contact the author)",
+  "seenAt": [
+   "https://github.com/VOICEVOX/voicevox_engine/blob/0.26.1/LICENSE",
+   "https://github.com/VOICEVOX/voicevox_engine/blob/0.26.1/LGPL_LICENSE"
+  ]
+ },
+ "characters": [
+  {
+   "name": "四国めたん",
+   "speakerUuid": "7ffcb7ce-00ec-4bdc-82cd-45a8889e43ff",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 2,
+     "name": "ノーマル"
+    },
+    {
+     "id": 0,
+     "name": "あまあま"
+    },
+    {
+     "id": 6,
+     "name": "ツンツン"
+    },
+    {
+     "id": 4,
+     "name": "セクシー"
+    },
+    {
+     "id": 36,
+     "name": "ささやき"
+    },
+    {
+     "id": 37,
+     "name": "ヒソヒソ"
+    }
+   ],
+   "credit": "VOICEVOX:四国めたん",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://zunko.jp/con_ongen_kiyaku.html",
+   "policyAsServed": "四国めたんの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:四国めたん」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://zunko.jp/con_ongen_kiyaku.html"
+  },
+  {
+   "name": "ずんだもん",
+   "speakerUuid": "388f246b-8c41-4ac1-8e2d-5d79f3ff56d9",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 3,
+     "name": "ノーマル"
+    },
+    {
+     "id": 1,
+     "name": "あまあま"
+    },
+    {
+     "id": 7,
+     "name": "ツンツン"
+    },
+    {
+     "id": 5,
+     "name": "セクシー"
+    },
+    {
+     "id": 22,
+     "name": "ささやき"
+    },
+    {
+     "id": 38,
+     "name": "ヒソヒソ"
+    },
+    {
+     "id": 75,
+     "name": "ヘロヘロ"
+    },
+    {
+     "id": 76,
+     "name": "なみだめ"
+    }
+   ],
+   "credit": "VOICEVOX:ずんだもん",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://zunko.jp/con_ongen_kiyaku.html",
+   "policyAsServed": "ずんだもんの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:ずんだもん」とそれぞれクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://zunko.jp/con_ongen_kiyaku.html"
+  },
+  {
+   "name": "春日部つむぎ",
+   "speakerUuid": "35b2c544-660e-401e-b503-0e14c635303a",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 8,
+     "name": "ノーマル"
+    }
+   ],
+   "credit": "VOICEVOX:春日部つむぎ",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://tsumugi-official.studio.site/rule",
+   "policyAsServed": "春日部つむぎの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:春日部つむぎ」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://tsumugi-official.studio.site/rule"
+  },
+  {
+   "name": "雨晴はう",
+   "speakerUuid": "3474ee95-c274-47f9-aa1a-8322163d96f1",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 10,
+     "name": "ノーマル"
+    }
+   ],
+   "credit": "VOICEVOX:雨晴はう",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://amehau.com/?page_id=225",
+   "policyAsServed": "雨晴はうの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:雨晴はう」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://amehau.com/?page_id=225"
+  },
+  {
+   "name": "波音リツ",
+   "speakerUuid": "b1a81618-b27b-40d2-b0ea-27a9ad408c4b",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 9,
+     "name": "ノーマル"
+    },
+    {
+     "id": 65,
+     "name": "クイーン"
+    }
+   ],
+   "credit": "VOICEVOX:波音リツ",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "http://canon-voice.com/kiyaku.html",
+   "policyAsServed": "波音リツの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:波音リツ」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttp://canon-voice.com/kiyaku.html"
+  },
+  {
+   "name": "玄野武宏",
+   "speakerUuid": "c30dc15a-0992-4f8d-8bb8-ad3b314e6a6f",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 11,
+     "name": "ノーマル"
+    },
+    {
+     "id": 39,
+     "name": "喜び"
+    },
+    {
+     "id": 40,
+     "name": "ツンギレ"
+    },
+    {
+     "id": 41,
+     "name": "悲しみ"
+    }
+   ],
+   "credit": "VOICEVOX:玄野武宏",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://www.virvoxproject.com/voicevoxの利用規約",
+   "policyAsServed": "玄野武宏の音声ライブラリを用いて生成した音声は、\n「VOICEVOX:玄野武宏」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://www.virvoxproject.com/voicevoxの利用規約"
+  },
+  {
+   "name": "白上虎太郎",
+   "speakerUuid": "e5020595-5c5d-4e87-b849-270a518d0dcf",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 12,
+     "name": "ふつう"
+    },
+    {
+     "id": 32,
+     "name": "わーい"
+    },
+    {
+     "id": 33,
+     "name": "びくびく"
+    },
+    {
+     "id": 34,
+     "name": "おこ"
+    },
+    {
+     "id": 35,
+     "name": "びえーん"
+    }
+   ],
+   "credit": "VOICEVOX:白上虎太郎",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://www.virvoxproject.com/voicevoxの利用規約",
+   "policyAsServed": "白上虎太郎の音声ライブラリを用いて生成した音声は、\n「VOICEVOX:白上虎太郎」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://www.virvoxproject.com/voicevoxの利用規約"
+  },
+  {
+   "name": "青山龍星",
+   "speakerUuid": "4f51116a-d9ee-4516-925d-21f183e2afad",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 13,
+     "name": "ノーマル"
+    },
+    {
+     "id": 81,
+     "name": "熱血"
+    },
+    {
+     "id": 82,
+     "name": "不機嫌"
+    },
+    {
+     "id": 83,
+     "name": "喜び"
+    },
+    {
+     "id": 84,
+     "name": "しっとり"
+    },
+    {
+     "id": 85,
+     "name": "かなしみ"
+    },
+    {
+     "id": 86,
+     "name": "囁き"
+    }
+   ],
+   "credit": "VOICEVOX:青山龍星",
+   "commercialUse": "yes-with-conditions",
+   "conditions": [
+    "ただし企業が携わる形で利用する場合は、「ななはぴ(https://v.seventhh.com/contact/)」に対し事前確認を取る必要があります。"
+   ],
+   "contactUrls": [
+    "https://v.seventhh.com/contact/"
+   ],
+   "termsUrl": "https://www.virvoxproject.com/voicevoxの利用規約",
+   "policyAsServed": "個人が青山龍星の音声ライブラリを用いて生成した音声は、\n「VOICEVOX:青山龍星」とクレジットを記載すれば、商用・非商用で利用可能です。\nただし企業が携わる形で利用する場合は、「ななはぴ(https://v.seventhh.com/contact/)」に対し事前確認を取る必要があります。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://www.virvoxproject.com/voicevoxの利用規約"
+  },
+  {
+   "name": "冥鳴ひまり",
+   "speakerUuid": "8eaad775-3119-417e-8cf4-2a10bfd592c8",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 14,
+     "name": "ノーマル"
+    }
+   ],
+   "credit": "VOICEVOX:冥鳴ひまり",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://meimeihimari.wixsite.com/himari/terms-of-use",
+   "policyAsServed": "冥鳴ひまりの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:冥鳴ひまり」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://meimeihimari.wixsite.com/himari/terms-of-use"
+  },
+  {
+   "name": "九州そら",
+   "speakerUuid": "481fb609-6446-4870-9f46-90c4dd623403",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 16,
+     "name": "ノーマル"
+    },
+    {
+     "id": 15,
+     "name": "あまあま"
+    },
+    {
+     "id": 18,
+     "name": "ツンツン"
+    },
+    {
+     "id": 17,
+     "name": "セクシー"
+    },
+    {
+     "id": 19,
+     "name": "ささやき"
+    }
+   ],
+   "credit": "VOICEVOX:九州そら",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://zunko.jp/con_ongen_kiyaku.html",
+   "policyAsServed": "九州そらの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:九州そら」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://zunko.jp/con_ongen_kiyaku.html"
+  },
+  {
+   "name": "もち子さん",
+   "speakerUuid": "9f3ee141-26ad-437e-97bd-d22298d02ad2",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 20,
+     "name": "ノーマル"
+    },
+    {
+     "id": 66,
+     "name": "セクシー／あん子"
+    },
+    {
+     "id": 77,
+     "name": "泣き"
+    },
+    {
+     "id": 78,
+     "name": "怒り"
+    },
+    {
+     "id": 79,
+     "name": "喜び"
+    },
+    {
+     "id": 80,
+     "name": "のんびり"
+    }
+   ],
+   "credit": "VOICEVOX:もち子(cv 明日葉よもぎ)",
+   "commercialUse": "yes-with-conditions",
+   "conditions": [
+    "ただし企業が携わる形で利用する場合は、「[もちぞら模型店](https://vtubermochio.wixsite.com/mochizora/contact)」に対し事前確認を取る必要があります。",
+    "音声作品・音声素材・ゲーム作品等を除いて商用・非商用で利用可能です。"
+   ],
+   "contactUrls": [
+    "https://vtubermochio.wixsite.com/mochizora/contact"
+   ],
+   "termsUrl": "https://vtubermochio.wixsite.com/mochizora/利用規約",
+   "policyAsServed": "個人がもち子さんの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:もち子(cv 明日葉よもぎ)」とクレジットを記載すれば、\n音声作品・音声素材・ゲーム作品等を除いて商用・非商用で利用可能です。  \nただし企業が携わる形で利用する場合は、「[もちぞら模型店](https://vtubermochio.wixsite.com/mochizora/contact)」に対し事前確認を取る必要があります。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://vtubermochio.wixsite.com/mochizora/利用規約"
+  },
+  {
+   "name": "剣崎雌雄",
+   "speakerUuid": "1a17ca16-7ee5-4ea5-b191-2f02ace24d21",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 21,
+     "name": "ノーマル"
+    }
+   ],
+   "credit": "VOICEVOX:剣崎雌雄",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://frontier.creatia.cc/fanclubs/413/posts/4507",
+   "policyAsServed": "剣崎雌雄の音声ライブラリを用いて生成した音声は、\n「VOICEVOX:剣崎雌雄」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://frontier.creatia.cc/fanclubs/413/posts/4507"
+  },
+  {
+   "name": "WhiteCUL",
+   "speakerUuid": "67d5d8da-acd7-4207-bb10-b5542d3a663b",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 23,
+     "name": "ノーマル"
+    },
+    {
+     "id": 24,
+     "name": "たのしい"
+    },
+    {
+     "id": 25,
+     "name": "かなしい"
+    },
+    {
+     "id": 26,
+     "name": "びえーん"
+    }
+   ],
+   "credit": "VOICEVOX:WhiteCUL",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://www.whitecul.com/guideline",
+   "policyAsServed": "WhiteCULの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:WhiteCUL」とそれぞれクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://www.whitecul.com/guideline"
+  },
+  {
+   "name": "後鬼",
+   "speakerUuid": "0f56c2f2-644c-49c9-8989-94e11f7129d0",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 27,
+     "name": "人間ver."
+    },
+    {
+     "id": 28,
+     "name": "ぬいぐるみver."
+    },
+    {
+     "id": 87,
+     "name": "人間（怒り）ver."
+    },
+    {
+     "id": 88,
+     "name": "鬼ver."
+    }
+   ],
+   "credit": "VOICEVOX:後鬼",
+   "commercialUse": "yes-with-conditions",
+   "conditions": [
+    "ただし企業が携わる形で利用する場合は、「[【鬼っ子ハンターついなちゃん】プロジェクト](https://ついなちゃん.com/mail/)」に対し事前確認を取る必要があります。"
+   ],
+   "contactUrls": [
+    "https://ついなちゃん.com/mail/"
+   ],
+   "termsUrl": "https://ついなちゃん.com/voicevox_terms/",
+   "policyAsServed": "個人が後鬼の音声ライブラリを用いて生成した音声は、\n「VOICEVOX:後鬼」とクレジットを記載すれば、商用・非商用で利用可能です。\nただし企業が携わる形で利用する場合は、「[【鬼っ子ハンターついなちゃん】プロジェクト](https://ついなちゃん.com/mail/)」に対し事前確認を取る必要があります。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://ついなちゃん.com/voicevox_terms/"
+  },
+  {
+   "name": "No.7",
+   "speakerUuid": "044830d2-f23b-44d6-ac0d-b5d733caa900",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 29,
+     "name": "ノーマル"
+    },
+    {
+     "id": 30,
+     "name": "アナウンス"
+    },
+    {
+     "id": 31,
+     "name": "読み聞かせ"
+    }
+   ],
+   "credit": "VOICEVOX:No.7",
+   "commercialUse": "no-noncommercial-only",
+   "conditions": [
+    "その他商用利用の場合は、「[No.7製作委員会](https://voiceseven.com/)」に対し事前確認を取る必要があります。"
+   ],
+   "contactUrls": [
+    "https://voiceseven.com/"
+   ],
+   "termsUrl": "https://voiceseven.com/#j0200",
+   "policyAsServed": "個人がNo.7の音声ライブラリを用いて生成した音声は、\n「VOICEVOX:No.7」とクレジットを記載すれば、非商用（同人利用や配信による収入はOK）で利用可能です。\nその他商用利用の場合は、「[No.7製作委員会](https://voiceseven.com/)」に対し事前確認を取る必要があります。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://voiceseven.com/#j0200"
+  },
+  {
+   "name": "ちび式じい",
+   "speakerUuid": "468b8e94-9da4-4f7a-8715-a22a48844f9e",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 42,
+     "name": "ノーマル"
+    }
+   ],
+   "credit": "VOICEVOX:ちび式じい",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://docs.google.com/presentation/d/1AcD8zXkfzKFf2ertHwWRwJuQXjNnijMxhz7AJzEkaI4",
+   "policyAsServed": "ちび式じいの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:ちび式じい」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://docs.google.com/presentation/d/1AcD8zXkfzKFf2ertHwWRwJuQXjNnijMxhz7AJzEkaI4"
+  },
+  {
+   "name": "櫻歌ミコ",
+   "speakerUuid": "0693554c-338e-4790-8982-b9c6d476dc69",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 43,
+     "name": "ノーマル"
+    },
+    {
+     "id": 44,
+     "name": "第二形態"
+    },
+    {
+     "id": 45,
+     "name": "ロリ"
+    }
+   ],
+   "credit": "VOICEVOX:櫻歌ミコ",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://voicevox35miko.studio.site/rule",
+   "policyAsServed": "櫻歌ミコの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:櫻歌ミコ」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://voicevox35miko.studio.site/rule"
+  },
+  {
+   "name": "小夜/SAYO",
+   "speakerUuid": "a8cc6d22-aad0-4ab8-bf1e-2f843924164a",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 46,
+     "name": "ノーマル"
+    }
+   ],
+   "credit": "VOICEVOX:小夜/SAYO",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://316soramegu.wixsite.com/sayo-official/guideline",
+   "policyAsServed": "小夜/SAYOの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:小夜/SAYO」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://316soramegu.wixsite.com/sayo-official/guideline"
+  },
+  {
+   "name": "ナースロボ＿タイプＴ",
+   "speakerUuid": "882a636f-3bac-431a-966d-c5e6bba9f949",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 47,
+     "name": "ノーマル"
+    },
+    {
+     "id": 48,
+     "name": "楽々"
+    },
+    {
+     "id": 49,
+     "name": "恐怖"
+    },
+    {
+     "id": 50,
+     "name": "内緒話"
+    }
+   ],
+   "credit": "VOICEVOX:ナースロボ＿タイプＴ",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://www.krnr.top/rules",
+   "policyAsServed": "ナースロボ＿タイプＴの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:ナースロボ＿タイプＴ」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://www.krnr.top/rules"
+  },
+  {
+   "name": "†聖騎士 紅桜†",
+   "speakerUuid": "471e39d2-fb11-4c8c-8d89-4b322d2498e0",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 51,
+     "name": "ノーマル"
+    }
+   ],
+   "credit": "VOICEVOX:†聖騎士 紅桜†",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://commons.nicovideo.jp/material/nc296132",
+   "policyAsServed": "†聖騎士 紅桜†の音声ライブラリを用いて生成した音声は、\n「VOICEVOX:†聖騎士 紅桜†」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。\nhttps://commons.nicovideo.jp/material/nc296132"
+  },
+  {
+   "name": "雀松朱司",
+   "speakerUuid": "0acebdee-a4a5-4e12-a695-e19609728e30",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 52,
+     "name": "ノーマル"
+    }
+   ],
+   "credit": "VOICEVOX:雀松朱司",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://www.virvoxproject.com/voicevoxの利用規約",
+   "policyAsServed": "雀松朱司の音声ライブラリを用いて生成した音声は、\n「VOICEVOX:雀松朱司」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。\nhttps://www.virvoxproject.com/voicevoxの利用規約"
+  },
+  {
+   "name": "麒ヶ島宗麟",
+   "speakerUuid": "7d1e7ba7-f957-40e5-a3fc-da49f769ab65",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 53,
+     "name": "ノーマル"
+    }
+   ],
+   "credit": "VOICEVOX:麒ヶ島宗麟",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://www.virvoxproject.com/voicevoxの利用規約",
+   "policyAsServed": "麒ヶ島宗麟の音声ライブラリを用いて生成した音声は、\n「VOICEVOX:麒ヶ島宗麟」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。\nhttps://www.virvoxproject.com/voicevoxの利用規約"
+  },
+  {
+   "name": "春歌ナナ",
+   "speakerUuid": "ba5d2428-f7e0-4c20-ac41-9dd56e9178b4",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 54,
+     "name": "ノーマル"
+    }
+   ],
+   "credit": "VOICEVOX:春歌ナナ",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://nanahira.jp/haruka_nana/guideline.html",
+   "policyAsServed": "春歌ナナの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:春歌ナナ」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://nanahira.jp/haruka_nana/guideline.html"
+  },
+  {
+   "name": "猫使アル",
+   "speakerUuid": "00a5c10c-d3bd-459f-83fd-43180b521a44",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 55,
+     "name": "ノーマル"
+    },
+    {
+     "id": 56,
+     "name": "おちつき"
+    },
+    {
+     "id": 57,
+     "name": "うきうき"
+    },
+    {
+     "id": 110,
+     "name": "つよつよ"
+    },
+    {
+     "id": 111,
+     "name": "へろへろ"
+    }
+   ],
+   "credit": "VOICEVOX:猫使アル",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://nekotukarb.wixsite.com/nekonohako/利用規約",
+   "policyAsServed": "猫使アルの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:猫使アル」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://nekotukarb.wixsite.com/nekonohako/利用規約"
+  },
+  {
+   "name": "猫使ビィ",
+   "speakerUuid": "c20a2254-0349-4470-9fc8-e5c0f8cf3404",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 58,
+     "name": "ノーマル"
+    },
+    {
+     "id": 59,
+     "name": "おちつき"
+    },
+    {
+     "id": 60,
+     "name": "人見知り"
+    },
+    {
+     "id": 112,
+     "name": "つよつよ"
+    }
+   ],
+   "credit": "VOICEVOX:猫使ビィ",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://nekotukarb.wixsite.com/nekonohako/利用規約",
+   "policyAsServed": "猫使ビィの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:猫使ビィ」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://nekotukarb.wixsite.com/nekonohako/利用規約"
+  },
+  {
+   "name": "中国うさぎ",
+   "speakerUuid": "1f18ffc3-47ea-4ce0-9829-0576d03a7ec8",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 61,
+     "name": "ノーマル"
+    },
+    {
+     "id": 62,
+     "name": "おどろき"
+    },
+    {
+     "id": 63,
+     "name": "こわがり"
+    },
+    {
+     "id": 64,
+     "name": "へろへろ"
+    }
+   ],
+   "credit": "VOICEVOX:中国うさぎ",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://zunko.jp/con_ongen_kiyaku.html",
+   "policyAsServed": "中国うさぎの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:中国うさぎ」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://zunko.jp/con_ongen_kiyaku.html"
+  },
+  {
+   "name": "栗田まろん",
+   "speakerUuid": "04dbd989-32d0-40b4-9e71-17c920f2a8a9",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 67,
+     "name": "ノーマル"
+    }
+   ],
+   "credit": "VOICEVOX:栗田まろん",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://aivoice.jp/character/maron/",
+   "policyAsServed": "栗田まろんの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:栗田まろん」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://aivoice.jp/character/maron/"
+  },
+  {
+   "name": "あいえるたん",
+   "speakerUuid": "dda44ade-5f9c-4a3a-9d2c-2a976c7476d9",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 68,
+     "name": "ノーマル"
+    }
+   ],
+   "credit": "VOICEVOX:あいえるたん",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://www.infiniteloop.co.jp/special/iltan/terms/",
+   "policyAsServed": "あいえるたんの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:あいえるたん」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://www.infiniteloop.co.jp/special/iltan/terms/"
+  },
+  {
+   "name": "満別花丸",
+   "speakerUuid": "287aa49f-e56b-4530-a469-855776c84a8d",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 69,
+     "name": "ノーマル"
+    },
+    {
+     "id": 70,
+     "name": "元気"
+    },
+    {
+     "id": 71,
+     "name": "ささやき"
+    },
+    {
+     "id": 72,
+     "name": "ぶりっ子"
+    },
+    {
+     "id": 73,
+     "name": "ボーイ"
+    }
+   ],
+   "credit": "VOICEVOX:満別花丸",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://100hanamaru.wixsite.com/manbetsu-hanamaru/rule",
+   "policyAsServed": "満別花丸の音声ライブラリを用いて生成した音声は、\n「VOICEVOX:満別花丸」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://100hanamaru.wixsite.com/manbetsu-hanamaru/rule"
+  },
+  {
+   "name": "琴詠ニア",
+   "speakerUuid": "97a4af4b-086e-4efd-b125-7ae2da85e697",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 74,
+     "name": "ノーマル"
+    }
+   ],
+   "credit": "VOICEVOX:琴詠ニア",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://commons.nicovideo.jp/works/nc315435",
+   "policyAsServed": "琴詠ニアの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:琴詠ニア」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://commons.nicovideo.jp/works/nc315435"
+  },
+  {
+   "name": "Voidoll",
+   "speakerUuid": "0ebe2c7d-96f3-4f0e-a2e3-ae13fe27c403",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 89,
+     "name": "ノーマル"
+    }
+   ],
+   "credit": "VOICEVOX:Voidoll(CV:丹下桜)",
+   "commercialUse": "yes-with-conditions",
+   "conditions": [
+    "ただし法人による利用の場合は、個別に問い合わせ(https://qa.nicovideo.jp/)が必要です。"
+   ],
+   "contactUrls": [
+    "https://qa.nicovideo.jp/"
+   ],
+   "termsUrl": "https://blog.nicovideo.jp/niconews/224589.html",
+   "policyAsServed": "個人がVoidollの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:Voidoll(CV:丹下桜)」とクレジットを記載すれば、商用・非商用で利用可能です。\nただし法人による利用の場合は、個別に問い合わせ(https://qa.nicovideo.jp/)が必要です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://blog.nicovideo.jp/niconews/224589.html"
+  },
+  {
+   "name": "ぞん子",
+   "speakerUuid": "0156da66-4300-474a-a398-49eb2e8dd853",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 90,
+     "name": "ノーマル"
+    },
+    {
+     "id": 91,
+     "name": "低血圧"
+    },
+    {
+     "id": 92,
+     "name": "覚醒"
+    },
+    {
+     "id": 93,
+     "name": "実況風"
+    }
+   ],
+   "credit": "VOICEVOX:ぞん子",
+   "commercialUse": "yes-with-conditions",
+   "conditions": [
+    "ただし商用利用の場合は、個別に問い合わせ(https://zonko.zone-energy.jp/contact)が必要です。"
+   ],
+   "contactUrls": [
+    "https://zonko.zone-energy.jp/contact"
+   ],
+   "termsUrl": "https://zonko.zone-energy.jp/guideline",
+   "policyAsServed": "ぞん子の音声ライブラリを用いて生成した音声は、\n「VOICEVOX:ぞん子」とクレジットを記載すれば、商用・非商用で利用可能です。\nただし商用利用の場合は、個別に問い合わせ(https://zonko.zone-energy.jp/contact)が必要です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://zonko.zone-energy.jp/guideline"
+  },
+  {
+   "name": "中部つるぎ",
+   "speakerUuid": "4614a7de-9829-465d-9791-97eb8a5f9b86",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 94,
+     "name": "ノーマル"
+    },
+    {
+     "id": 95,
+     "name": "怒り"
+    },
+    {
+     "id": 96,
+     "name": "ヒソヒソ"
+    },
+    {
+     "id": 97,
+     "name": "おどおど"
+    },
+    {
+     "id": 98,
+     "name": "絶望と敗北"
+    }
+   ],
+   "credit": "VOICEVOX:中部つるぎ",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://zunko.jp/con_ongen_kiyaku.html",
+   "policyAsServed": "中部つるぎの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:中部つるぎ」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://zunko.jp/con_ongen_kiyaku.html"
+  },
+  {
+   "name": "離途",
+   "speakerUuid": "3b91e034-e028-4acb-a08d-fbdcd207ea63",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 99,
+     "name": "ノーマル"
+    },
+    {
+     "id": 101,
+     "name": "シリアス"
+    }
+   ],
+   "credit": "VOICEVOX:離途",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://litmus9.com/#/voicebank#rules",
+   "policyAsServed": "離途の音声ライブラリを用いて生成した音声は、\n「VOICEVOX:離途」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://litmus9.com/#/voicebank#rules"
+  },
+  {
+   "name": "黒沢冴白",
+   "speakerUuid": "0b466290-f9b6-4718-8d37-6c0c81e824ac",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 100,
+     "name": "ノーマル"
+    }
+   ],
+   "credit": "VOICEVOX:黒沢冴白",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://www.virvoxproject.com/voicevoxの利用規約",
+   "policyAsServed": "黒沢冴白の音声ライブラリを用いて生成した音声は、\n「VOICEVOX:黒沢冴白」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://www.virvoxproject.com/voicevoxの利用規約"
+  },
+  {
+   "name": "ユーレイちゃん",
+   "speakerUuid": "462cd6b4-c088-42b0-b357-3816e24f112e",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 102,
+     "name": "ノーマル"
+    },
+    {
+     "id": 103,
+     "name": "甘々"
+    },
+    {
+     "id": 104,
+     "name": "哀しみ"
+    },
+    {
+     "id": 105,
+     "name": "ささやき"
+    },
+    {
+     "id": 106,
+     "name": "ツクモちゃん"
+    }
+   ],
+   "credit": "VOICEVOX:ユーレイちゃん(CV:神崎零)",
+   "commercialUse": "no-noncommercial-only",
+   "conditions": [
+    "その他商用利用の場合は、「[ユーステラ](https://u-stella.co.jp/)」に対し事前確認を取る必要があります。"
+   ],
+   "contactUrls": [
+    "https://u-stella.co.jp/"
+   ],
+   "termsUrl": "https://u-stella.co.jp/voicevox-ure-chan-tucumo-terms-of-use/",
+   "policyAsServed": "個人がユーレイちゃんの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:ユーレイちゃん(CV:神崎零)」とクレジットを記載すれば、非商用（同人利用や配信による収入は OK）で利用可能です。\nその他商用利用の場合は、「[ユーステラ](https://u-stella.co.jp/)」に対し事前確認を取る必要があります。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://u-stella.co.jp/voicevox-ure-chan-tucumo-terms-of-use/"
+  },
+  {
+   "name": "東北ずん子",
+   "speakerUuid": "80802b2d-8c75-4429-978b-515105017010",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 107,
+     "name": "ノーマル"
+    }
+   ],
+   "credit": "VOICEVOX:東北ずん子",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://zunko.jp/con_ongen_kiyaku.html",
+   "policyAsServed": "東北ずん子の音声ライブラリを用いて生成した音声は、\n「VOICEVOX:東北ずん子」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://zunko.jp/con_ongen_kiyaku.html"
+  },
+  {
+   "name": "東北きりたん",
+   "speakerUuid": "1bd6b32b-d650-4072-bbe5-1d0ef4aaa28b",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 108,
+     "name": "ノーマル"
+    }
+   ],
+   "credit": "VOICEVOX:東北きりたん",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://zunko.jp/con_ongen_kiyaku.html",
+   "policyAsServed": "東北きりたんの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:東北きりたん」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://zunko.jp/con_ongen_kiyaku.html"
+  },
+  {
+   "name": "東北イタコ",
+   "speakerUuid": "ab4c31a3-8769-422a-b412-708f5ae637e8",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 109,
+     "name": "ノーマル"
+    }
+   ],
+   "credit": "VOICEVOX:東北イタコ",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://zunko.jp/con_ongen_kiyaku.html",
+   "policyAsServed": "東北イタコの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:東北イタコ」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://zunko.jp/con_ongen_kiyaku.html"
+  },
+  {
+   "name": "あんこもん",
+   "speakerUuid": "3be49e15-34bb-48a0-9e2f-9b80c96e9905",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 113,
+     "name": "ノーマル"
+    },
+    {
+     "id": 114,
+     "name": "つよつよ"
+    },
+    {
+     "id": 115,
+     "name": "よわよわ"
+    },
+    {
+     "id": 116,
+     "name": "けだるげ"
+    },
+    {
+     "id": 117,
+     "name": "ささやき"
+    }
+   ],
+   "credit": "VOICEVOX:あんこもん",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://zunko.jp/con_ongen_kiyaku.html",
+   "policyAsServed": "あんこもんの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:あんこもん」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://zunko.jp/con_ongen_kiyaku.html"
+  },
+  {
+   "name": "夜語トバリ",
+   "speakerUuid": "d3be2066-205b-47f6-8818-1d93a9ca9cef",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 118,
+     "name": "ノーマル"
+    },
+    {
+     "id": 119,
+     "name": "明るい"
+    },
+    {
+     "id": 120,
+     "name": "哀しみ"
+    },
+    {
+     "id": 121,
+     "name": "呆れ"
+    }
+   ],
+   "credit": "VOICEVOX:夜語トバリ",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://yogataritobari.studio.site/#rules",
+   "policyAsServed": "夜語トバリの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:夜語トバリ」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://yogataritobari.studio.site/#rules"
+  },
+  {
+   "name": "暁記ミタマ",
+   "speakerUuid": "aca7de06-9ff9-49a3-9f08-9d3bc19689e5",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 122,
+     "name": "ノーマル"
+    },
+    {
+     "id": 123,
+     "name": "怒り"
+    },
+    {
+     "id": 124,
+     "name": "哀しみ"
+    },
+    {
+     "id": 125,
+     "name": "ささやき"
+    }
+   ],
+   "credit": "VOICEVOX:暁記ミタマ",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://yogataritobari.studio.site/#rules",
+   "policyAsServed": "暁記ミタマの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:暁記ミタマ」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://yogataritobari.studio.site/#rules"
+  },
+  {
+   "name": "里石ユカ",
+   "speakerUuid": "cc7baa71-6c74-4399-803b-b60576176a08",
+   "voiceLibraryVersion": "0.17.0",
+   "styles": [
+    {
+     "id": 126,
+     "name": "つぼみ"
+    }
+   ],
+   "credit": "VOICEVOX:里石ユカ（つぼみ）",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://satoishiyuka.wixsite.com/satoishi/kiyaku",
+   "policyAsServed": "里石ユカ（つぼみ）の音声ライブラリを用いて生成した音声は、\n「VOICEVOX:里石ユカ（つぼみ）」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://satoishiyuka.wixsite.com/satoishi/kiyaku"
+  },
+  {
+   "name": "ブイブイ・コバコ",
+   "speakerUuid": "0d1745d9-ba28-4bf1-b792-3e670ee980ee",
+   "voiceLibraryVersion": "0.17.1",
+   "styles": [
+    {
+     "id": 127,
+     "name": "ノーマル"
+    }
+   ],
+   "credit": "VOICEVOX:ブイブイ・コバコ",
+   "commercialUse": "yes",
+   "conditions": [],
+   "contactUrls": [],
+   "termsUrl": "https://vv-cobaco.com/terms",
+   "policyAsServed": "ブイブイ・コバコの音声ライブラリを用いて生成した音声は、\n「VOICEVOX:ブイブイ・コバコ」とクレジットを記載すれば、商用・非商用で利用可能です。\n\n利用規約の詳細は以下をご確認ください。  \nhttps://vv-cobaco.com/terms"
+  }
+ ]
+}

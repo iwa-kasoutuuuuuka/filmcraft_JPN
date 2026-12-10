@@ -41,7 +41,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # Linux pinned: its ffmpeg (the test oracle) comes from the image's apt, and
+        # `ubuntu-latest` moving from 24.04 (ffmpeg 6.1) to 26.04 (ffmpeg 8.0) changed oracle
+        # results without a commit. Move up deliberately, with every oracle test green on the new
+        # image. Windows gets its ffmpeg from a pinned choco package below.
+        os: [ubuntu-26.04, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - name: Linux build dependencies
@@ -56,7 +60,15 @@ jobs:
       # smaller `ffmpeg` package leaves out.
       - name: Windows test oracles
         if: runner.os == 'Windows'
-        run: choco install ffmpeg-full -y --no-progress
+        # pinned: the oracles compare bit-for-bit, and 9.1.0's DNxHR HQX output decodes differently
+        # (under investigation); move up only with every oracle test green on the new version
+        run: choco install ffmpeg-full --version 9.0.2 -y --no-progress
+      # which oracle this run compared against (a changed result with no code change: look here)
+      - name: Oracle versions
+        shell: bash
+        run: |
+          ffmpeg -hide_banner -version | head -n 1
+          ffprobe -hide_banner -version | head -n 1
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -64,3 +76,46 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: cargo xtask ci
         run: cargo xtask ci
+
+  # ROADMAP "Windows and Linux at runtime": the shipped desktop app, run headless on both OSes.
+  # `cargo xtask smoke` makes an H.264 + AAC fixture with ffmpeg, runs `filmcraft --smoke` on it
+  # (import, a sequence from the clip, three seconds of playback through the monitor's frame
+  # scheduler and the playback audio mix, an H.264 export) and checks the export with ffprobe.
+  # Runners have no sound card: the audio output falls back to a null sink, which is itself what
+  # this checks (a missing or failing audio device must never stop playback, #23).
+  smoke:
+    name: smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-26.04, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev ffmpeg
+      - name: Windows fixture generator
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg --version 9.0.2 -y --no-progress
+      - name: Oracle versions
+        shell: bash
+        run: |
+          ffmpeg -hide_banner -version | head -n 1
+          ffprobe -hide_banner -version | head -n 1
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: smoke
+      - name: cargo xtask smoke
+        run: cargo xtask smoke --seconds 3
+      - name: Smoke report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-report-${{ matrix.os }}
+          path: target/smoke/report.json
+          if-no-files-found: ignore

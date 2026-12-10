@@ -441,6 +441,7 @@ impl MpegSource {
                 pixel_format = match &frame.data {
                     filmcraft_frame::PixelData::Yuv8 { chroma, .. } => format!("YUV {} 8-bit", chroma_name(*chroma)),
                     filmcraft_frame::PixelData::Yuv16 { chroma, bits, .. } => format!("YUV {} {bits}-bit", chroma_name(*chroma)),
+                    filmcraft_frame::PixelData::Gpu(g) => format!("YUV {} {}-bit", chroma_name(g.chroma), g.bits),
                     _ => String::new(),
                 };
             }

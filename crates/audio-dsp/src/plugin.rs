@@ -149,6 +149,16 @@ pub struct ScanReport {
     pub failures: Vec<(PathBuf, String)>,
     /// The folders that were searched.
     pub folders: Vec<PathBuf>,
+    /// Plug-in files skipped because an earlier scan saw them crash or hang (they are scanned in
+    /// a helper process; `ScanOptions::retry_blocked` tries them again), with the reason.
+    pub blocked: Vec<(PathBuf, String)>,
+}
+
+/// How a scan runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ScanOptions {
+    /// Scan plug-ins that crashed or hung in an earlier scan again (and re-read cached ones).
+    pub retry_blocked: bool,
 }
 
 /// How an instance will be driven.
@@ -181,11 +191,69 @@ pub trait PluginProcessor: Send {
     }
 }
 
+/// Something the user did in a plug-in's own editor window ([`PluginEditor::poll`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum EditorEvent {
+    /// A gesture on parameter `id` started (mouse down on a knob).
+    BeginEdit(u32),
+    /// Parameter `id` moved to a normalised value (0…1).
+    PerformEdit(u32, f64),
+    /// The gesture on parameter `id` ended.
+    EndEdit(u32),
+    /// The plug-in's state blob (as [`PluginProcessor::save_state`]): the answer to
+    /// [`PluginEditor::request_state`], and sent once more when the window closes.
+    State(Vec<u8>),
+    /// The window was closed (the editor is finished; drop it).
+    Closed,
+    /// The editor stopped working (the reason); it is closed.
+    Failed(String),
+}
+
+/// Most events one [`PluginEditor::poll`] returns (a runaway plug-in cannot flood the host).
+pub const MAX_EDITOR_EVENTS: usize = 4096;
+
+/// What an editor window opens with.
+#[derive(Clone, Copy, Debug)]
+pub struct EditorRequest<'a> {
+    /// The window title.
+    pub title: &'a str,
+    /// The effect's saved state (as for [`PluginHost::instantiate`]).
+    pub state: Option<&'a [u8]>,
+    /// The effect's current parameter values (normalised), shown by the editor.
+    pub params: &'a [(u32, f64)],
+    pub sample_rate: f32,
+}
+
+/// A plug-in's own editor window, open on the host's plug-in GUI thread. The handle is `Send`;
+/// every call returns at once (requests are queued to the GUI thread). Dropping it closes the
+/// window.
+pub trait PluginEditor: Send {
+    /// Events since the last poll (at most [`MAX_EDITOR_EVENTS`]).
+    fn poll(&mut self) -> Vec<EditorEvent>;
+    /// Show a parameter value changed by the host (undo, automation, Effect Controls).
+    fn set_param(&mut self, id: u32, normalized: f64);
+    /// Ask for the plug-in's state; it arrives as [`EditorEvent::State`].
+    fn request_state(&mut self);
+    /// Bring the window to the front.
+    fn focus(&mut self);
+    /// Close the window (a [`EditorEvent::State`] then [`EditorEvent::Closed`] follow).
+    fn close(&mut self);
+}
+
 /// A plug-in format host (implemented in `filmcraft-platform`).
 pub trait PluginHost: Send + Sync {
     fn format(&self) -> PluginFormat;
     /// Find and describe the installed plug-ins (slow: loads every plug-in).
     fn scan(&self) -> ScanReport;
+    /// [`PluginHost::scan`] with options (hosts without a scan cache ignore them).
+    fn scan_with(&self, _options: ScanOptions) -> ScanReport {
+        self.scan()
+    }
+    /// Open the plug-in's own editor window for an effect instance. Edits arrive through
+    /// [`PluginEditor::poll`]; the host turns them into parameter changes and state.
+    fn open_editor(&self, desc: &PluginDescriptor, _request: EditorRequest<'_>) -> Result<Box<dyn PluginEditor>, PluginError> {
+        Err(format!("{} has no editor window here", desc.name).into())
+    }
     /// Create an instance of `desc`, restoring `state` (from [`PluginProcessor::save_state`]).
     fn instantiate(&self, desc: &PluginDescriptor, config: ProcessConfig, state: Option<&[u8]>) -> Result<Box<dyn PluginProcessor>, PluginError>;
 }
@@ -196,6 +264,7 @@ struct Catalog {
     entries: Vec<(Arc<dyn PluginHost>, Arc<PluginDescriptor>)>,
     failures: Vec<(PathBuf, String)>,
     folders: Vec<PathBuf>,
+    blocked: Vec<(PathBuf, String)>,
 }
 
 fn hosts() -> &'static RwLock<Vec<Arc<dyn PluginHost>>> {
@@ -230,16 +299,21 @@ pub fn host_formats() -> Vec<PluginFormat> {
 /// Scan every host and replace the catalogue. A host that panics is reported as a failure (no
 /// panic escapes). Plug-ins with the same effect id keep the first one found.
 pub fn scan() -> ScanReport {
-    let _guard = scan_lock().lock().unwrap_or_else(PoisonError::into_inner);
-    scan_locked()
+    scan_with(ScanOptions::default())
 }
 
-fn scan_locked() -> ScanReport {
+/// [`scan`] with options.
+pub fn scan_with(options: ScanOptions) -> ScanReport {
+    let _guard = scan_lock().lock().unwrap_or_else(PoisonError::into_inner);
+    scan_locked(options)
+}
+
+fn scan_locked(options: ScanOptions) -> ScanReport {
     let hs: Vec<Arc<dyn PluginHost>> = hosts().read().unwrap_or_else(PoisonError::into_inner).clone();
     let mut report = ScanReport::default();
     let mut entries: Vec<(Arc<dyn PluginHost>, Arc<PluginDescriptor>)> = Vec::new();
     for h in hs {
-        let r = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| h.scan())) {
+        let r = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| h.scan_with(options))) {
             Ok(r) => r,
             Err(_) => {
                 report.failures.push((PathBuf::new(), format!("the {} scan failed unexpectedly", h.format().label())));
@@ -256,9 +330,10 @@ fn scan_locked() -> ScanReport {
         }
         report.failures.extend(r.failures);
         report.folders.extend(r.folders);
+        report.blocked.extend(r.blocked);
     }
     let mut c = catalog().write().unwrap_or_else(PoisonError::into_inner);
-    *c = Catalog { scanned: true, entries, failures: report.failures.clone(), folders: report.folders.clone() };
+    *c = Catalog { scanned: true, entries, failures: report.failures.clone(), folders: report.folders.clone(), blocked: report.blocked.clone() };
     report
 }
 
@@ -275,7 +350,7 @@ pub fn ensure_scanned() {
     }
     let _guard = scan_lock().lock().unwrap_or_else(PoisonError::into_inner);
     if !scanned() {
-        scan_locked();
+        scan_locked(ScanOptions::default());
     }
 }
 
@@ -288,6 +363,11 @@ pub fn plugins() -> Vec<Arc<PluginDescriptor>> {
 pub fn last_scan_problems() -> (Vec<(PathBuf, String)>, Vec<PathBuf>) {
     let c = catalog().read().unwrap_or_else(PoisonError::into_inner);
     (c.failures.clone(), c.folders.clone())
+}
+
+/// Plug-ins the last scan skipped because they crashed or hung in an earlier scan.
+pub fn last_scan_blocked() -> Vec<(PathBuf, String)> {
+    catalog().read().unwrap_or_else(PoisonError::into_inner).blocked.clone()
 }
 
 /// The installed plug-in with effect id `effect_id` (scanning first if nothing was scanned yet).
@@ -315,6 +395,26 @@ pub fn instantiate(effect_id: &str, config: ProcessConfig, state: Option<&[u8]>)
         Ok(Ok(p)) => Ok((desc, p)),
         Ok(Err(e)) => Err(e),
         Err(_) => Err(format!("creating `{}` failed unexpectedly", desc.name).into()),
+    }
+}
+
+/// Open the editor window of the installed plug-in `effect_id` (a host that panics is an error).
+pub fn open_editor(effect_id: &str, request: EditorRequest<'_>) -> Result<(Arc<PluginDescriptor>, Box<dyn PluginEditor>), PluginError> {
+    if parse_effect_id(effect_id).is_none() {
+        return Err(format!("`{effect_id}` is not a plug-in effect").into());
+    }
+    ensure_scanned();
+    let found = catalog().read().unwrap_or_else(PoisonError::into_inner).entries.iter().find(|(_, d)| d.effect_id() == effect_id).cloned();
+    let Some((host, desc)) = found else {
+        return Err(format!("the plug-in `{effect_id}` is not installed (scan for plug-ins, or install it)").into());
+    };
+    let sample_rate = if request.sample_rate.is_finite() && (1000.0..=1_000_000.0).contains(&request.sample_rate) { request.sample_rate } else { 48000.0 };
+    let params: Vec<(u32, f64)> = request.params.iter().take(MAX_PARAMS).filter(|(_, v)| v.is_finite()).map(|&(id, v)| (id, v.clamp(0.0, 1.0))).collect();
+    let request = EditorRequest { params: &params, sample_rate, ..request };
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| host.open_editor(&desc, request))) {
+        Ok(Ok(e)) => Ok((desc, e)),
+        Ok(Err(e)) => Err(e),
+        Err(_) => Err(format!("opening the editor of `{}` failed unexpectedly", desc.name).into()),
     }
 }
 
@@ -484,7 +584,17 @@ pub mod fake {
             PluginFormat::Vst3
         }
         fn scan(&self) -> ScanReport {
-            ScanReport { plugins: vec![Self::descriptor()], failures: Vec::new(), folders: vec![PathBuf::from("fake")] }
+            ScanReport { plugins: vec![Self::descriptor()], folders: vec![PathBuf::from("fake")], ..Default::default() }
+        }
+        fn open_editor(&self, _desc: &PluginDescriptor, request: EditorRequest<'_>) -> Result<Box<dyn PluginEditor>, PluginError> {
+            let mut s = editor_shared();
+            s.opened += 1;
+            s.title = request.title.to_string();
+            s.gain = request.params.iter().find(|(id, _)| *id == 7).map_or(0.5, |p| p.1);
+            s.open = true;
+            s.queue.clear();
+            s.sent.clear();
+            Ok(Box::new(FakeEditor))
         }
         fn instantiate(&self, _desc: &PluginDescriptor, _config: ProcessConfig, state: Option<&[u8]>) -> Result<Box<dyn PluginProcessor>, PluginError> {
             let gain = match state {
@@ -530,6 +640,70 @@ pub mod fake {
         }
         fn param_text(&self, id: u32, normalized: f64) -> Option<String> {
             (id == 7).then(|| format!("{:.1} dB", 20.0 * (2.0 * normalized).max(1e-9).log10()))
+        }
+    }
+
+    /// What the fake editor window saw and will report (tests drive it through [`editor_shared`]).
+    #[derive(Default)]
+    pub struct FakeEditorShared {
+        /// Times an editor was opened.
+        pub opened: usize,
+        pub open: bool,
+        pub title: String,
+        /// The gain the editor shows (its state).
+        pub gain: f64,
+        /// Events the next `poll` returns (tests push "user" edits here).
+        pub queue: Vec<EditorEvent>,
+        /// `set_param` calls from the host.
+        pub sent: Vec<(u32, f64)>,
+    }
+
+    /// The fake editor's shared state (one editor at a time).
+    pub fn editor_shared() -> std::sync::MutexGuard<'static, FakeEditorShared> {
+        static S: OnceLock<Mutex<FakeEditorShared>> = OnceLock::new();
+        S.get_or_init(Default::default).lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    struct FakeEditor;
+
+    impl PluginEditor for FakeEditor {
+        fn poll(&mut self) -> Vec<EditorEvent> {
+            let mut s = editor_shared();
+            let ev: Vec<EditorEvent> = std::mem::take(&mut s.queue);
+            for e in &ev {
+                if let EditorEvent::PerformEdit(7, v) = e {
+                    s.gain = *v;
+                }
+            }
+            ev
+        }
+        fn set_param(&mut self, id: u32, normalized: f64) {
+            let mut s = editor_shared();
+            s.sent.push((id, normalized));
+            if id == 7 {
+                s.gain = normalized;
+            }
+        }
+        fn request_state(&mut self) {
+            let mut s = editor_shared();
+            let st = s.gain.to_le_bytes().to_vec();
+            s.queue.push(EditorEvent::State(st));
+        }
+        fn focus(&mut self) {}
+        fn close(&mut self) {
+            let mut s = editor_shared();
+            if s.open {
+                s.open = false;
+                let st = s.gain.to_le_bytes().to_vec();
+                s.queue.push(EditorEvent::State(st));
+                s.queue.push(EditorEvent::Closed);
+            }
+        }
+    }
+
+    impl Drop for FakeEditor {
+        fn drop(&mut self) {
+            editor_shared().open = false;
         }
     }
 

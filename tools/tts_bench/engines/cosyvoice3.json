@@ -1,0 +1,50 @@
+{
+  "name": "cosyvoice3",
+  "title": "CosyVoice 3 (Fun-CosyVoice3-0.5B-2512)",
+  "python": "G:/Gtemp/tts_bench/engines/cosyvoice3/.venv/Scripts/python.exe",
+  "script": "E:/Zfilmcraft_JPN/tools/tts_bench/wrappers/cosyvoice3_tts.py",
+  "cwd": "G:/Gtemp/tts_bench/engines/cosyvoice3/repo",
+  "env": {
+    "HF_HOME": "G:/Gtemp/tts_bench/hf",
+    "MODELSCOPE_CACHE": "G:/Gtemp/tts_bench/models/cosyvoice3/modelscope"
+  },
+  "capabilities": {
+    "clone": true,
+    "presets": [],
+    "design": false,
+    "instruct": true,
+    "accentControl": false,
+    "frontEnd": "rules (wetext FST text normalisation, Chinese rules for any text containing kanji, English rules for kana-only text; no Japanese reading dictionary; ttsfrd not installed)",
+    "languages": ["ja"],
+    "refMaxSeconds": 30,
+    "streaming": false,
+    "needsRefAudio": true
+  },
+  "sampleRate": 24000,
+  "measured": {"loadSeconds": 34.8, "vramGb": 6.2, "secondsPerChar": 0.112},
+  "source": {
+    "code": "https://github.com/FunAudioLLM/CosyVoice@074ca6dc9e80a2f424f1f74b48bdd7d3fea531cc (submodule third_party/Matcha-TTS @ dd9105b34bf2be2230f4aa1e4769fb586a3c824e)",
+    "weights": "https://huggingface.co/FunAudioLLM/Fun-CosyVoice3-0.5B-2512@29e01c4e8d000f4bcd70751be16fa94bf3d85a18"
+  },
+  "licence": {
+    "code": "Apache-2.0 (repository LICENSE, standard Apache License 2.0 text, 201 lines); Matcha-TTS submodule: MIT",
+    "weights": "Hugging Face model card metadata says license: apache-2.0 (README.md line 2). The weights repository has no LICENSE file. The card ends with a Disclaimer (README.md lines 234-235): \"The content provided above is for academic purposes only and is intended to demonstrate technical capabilities. Some examples are sourced from the internet. If any content infringes on your rights, please contact us to request its removal.\" The code repository README has the same sentence (lines 274-275). Verdict: commercial use is UNCLEAR, leaning allowed (explicit Apache-2.0 tag, but the unqualified 'academic purposes only' sentence stands uncorrected and no weights LICENSE file exists). Private bench use is fine either way. Training-data terms are not stated anywhere I read.",
+    "seenAt": [
+      "https://github.com/FunAudioLLM/CosyVoice/blob/074ca6dc9e80a2f424f1f74b48bdd7d3fea531cc/LICENSE",
+      "https://github.com/FunAudioLLM/CosyVoice/blob/074ca6dc9e80a2f424f1f74b48bdd7d3fea531cc/README.md",
+      "https://huggingface.co/FunAudioLLM/Fun-CosyVoice3-0.5B-2512/blob/main/README.md",
+      "https://huggingface.co/api/models/FunAudioLLM/Fun-CosyVoice3-0.5B-2512"
+    ],
+    "finding": "unclear-leaning-allowed"
+  },
+  "watermark": "none (none found in the code)",
+  "changes": [
+    "torch 2.7.1+cu128 and torchaudio 2.7.1+cu128 instead of the pinned torch 2.3.1 (RTX 5080)",
+    "onnxruntime-gpu 1.23.2 (unpinned) instead of onnxruntime==1.18.0; numpy 1.26.4, transformers 4.51.3 and the other pins kept",
+    "left out of the install: deepspeed, tensorrt*, gradio, fastapi, uvicorn, grpc*, tensorboard, matplotlib extras beyond 3.7.5, gdown pinned 5.1.0 (needed at import), wget (needed at import); pyworld 0.3.4 built from source (imported by cosyvoice.dataset.processor via the yaml)",
+    "openai-whisper 20231117 installed with --no-build-isolation and setuptools<81 (needs pkg_resources)",
+    "wetext rule files for zh/en cached under models/cosyvoice3/modelscope and the wrapper points wetext at them (modelscope.cn rate-limits with HTTP 403); upstream repo files are unmodified (git status clean)",
+    "FP32, no TensorRT, no vLLM, streaming off"
+  ],
+  "notes": "Japanese input is NOT translated to katakana by the wrapper, as the contract requires. Upstream example.py says 'for Japanese usage, you must translate it to katakana' (e.g. レキシ テキ セカイ ...). Kanji-kana text runs but may be read with Chinese-style readings; compare the extra-katakana smoke output. Text containing '<|' is rejected by the wrapper (it switches the front end off). Prompt format: zero-shot prompt text is 'You are a helpful assistant.<|endofprompt|>' + refText; instruct mode uses 'You are a helpful assistant. <instruct><|endofprompt|>' (the instruct text is free form, the repo examples use Chinese phrases such as 请用尽可能快地语速说一句话). No refAudio -> unsupported (no preset voices). refAudio over 30 s is rejected."
+}

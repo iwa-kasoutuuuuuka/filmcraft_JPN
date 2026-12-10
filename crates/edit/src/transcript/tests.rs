@@ -545,3 +545,32 @@ fn repeats_are_cut_between_the_neighbouring_words() {
     assert_eq!(ranges.len(), 1);
     assert!(ranges[0].start >= w[0].end && ranges[0].end() <= w[2].start, "{ranges:?}");
 }
+
+#[test]
+fn japanese_started_abandoned_and_restarted_sentences_keep_the_last_take() {
+    // 今日は、えーと、今日は京都に来ています: the filler goes between the takes
+    assert_eq!(repeats(&["今日は、", "えーと、", "今日は", "京都", "に", "来", "て", "い", "ます"]), vec![0..2]);
+    // words run together (no spaces in the transcript): the fragment is a prefix of the next word
+    let w = japanese(&["今日は、", "えーと、", "今日は京都に来ています"], 0.3);
+    assert_eq!(find_repeat_takes(&w, &RepeatOptions::default()), vec![RepeatTake { removed: 0..2, kept: 2..3 }]);
+    // a cut-off fragment, no filler
+    let w = japanese(&["今日は京", "今日は京都に", "来ています"], 0.3);
+    assert_eq!(find_repeat_takes(&w, &RepeatOptions::default()), vec![RepeatTake { removed: 0..1, kept: 1..2 }]);
+    // a fragment that is a prefix of the next phrase, split into short words
+    assert_eq!(repeats(&["昨日", "は", "昨日", "は", "雨", "でした"]), vec![0..2]);
+    assert_eq!(repeats(&["私は", "私は買い物に", "行きました"]), vec![0..1]);
+    // three takes: only the last survives
+    let w = japanese(&["今日は", "今日は京都", "今日は京都に来ています"], 0.3);
+    let t = find_repeat_takes(&w, &RepeatOptions::default());
+    assert_eq!(t.iter().map(|x| x.removed.clone()).collect::<Vec<_>>(), vec![0..2]);
+    assert_eq!(t.first().map(|x| x.kept.clone()), Some(2..3));
+}
+
+#[test]
+fn a_prefix_only_counts_for_japanese_text() {
+    // Latin words that merely start alike are not retakes
+    assert!(repeats(&["is", "island", "life"]).is_empty());
+    assert!(repeats(&["to", "tomorrow"]).is_empty());
+    // a one-character fragment is not enough
+    assert!(repeats(&["私", "私は行く"]).is_empty());
+}

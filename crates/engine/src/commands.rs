@@ -2419,6 +2419,7 @@ fn build() -> Vec<CommandSpec> {
     v.extend(crate::essential_sound::commands());
     v.extend(crate::audio_plugins::commands());
     v.extend(crate::color::commands());
+    v.extend(crate::restore::commands());
     v.extend(crate::graphics::commands());
     v.extend(crate::charts::commands());
     v.extend(crate::graphic_templates::commands());
@@ -2435,6 +2436,14 @@ fn build() -> Vec<CommandSpec> {
     v.extend(crate::text_style::commands());
     v.extend(crate::vertical::commands());
     v.extend(crate::creator::commands());
+    v.extend(crate::auto_edit::commands());
+    v.extend(crate::highlights::commands());
+    v.extend(crate::finishing::commands());
+    v.extend(crate::reactions::commands());
+    v.extend(crate::translate::commands());
+    v.extend(crate::publish::commands());
+    v.extend(crate::auto_edit_presets::commands());
+    v.extend(crate::end_screen::commands());
     v.extend(crate::panels::commands());
     v.extend(crate::scopes::commands());
     v.extend(crate::remix::commands());

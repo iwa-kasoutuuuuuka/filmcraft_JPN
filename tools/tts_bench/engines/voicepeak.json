@@ -1,0 +1,43 @@
+{
+  "name": "voicepeak",
+  "title": "VOICEPEAK 商用可能 6ナレーターセット 1.2.23 (installed, command line mode)",
+  "python": "C:/Users/Gisa_M3/AppData/Local/Programs/Python/Python310/python.exe",
+  "script": "E:/Zfilmcraft_JPN/tools/tts_bench/wrappers/voicepeak_tts.py",
+  "cwd": "C:/Program Files/VOICEPEAK",
+  "env": {},
+  "capabilities": {
+    "clone": false,
+    "presets": ["Japanese Female 1 (female default)", "Japanese Female 2", "Japanese Female 3", "Japanese Female Child", "Japanese Male 1 (male default)", "Japanese Male 2", "Japanese Male 3"],
+    "design": false,
+    "instruct": false,
+    "accentControl": false,
+    "frontEnd": "model",
+    "languages": ["ja"],
+    "emotion": ["happy", "fun", "angry", "sad"],
+    "speed": [50, 200],
+    "pitch": [-300, 300],
+    "instructMapping": "only with --map-instruct: 怒り -> angry, 喜び -> happy, 弱/中/強 = 30/60/90 (default 60)"
+  },
+  "sampleRate": 48000,
+  "limits": {"charsPerCall": 140, "concurrentInstances": 1, "gpu": "none (CPU only; no gpu.lock needed)"},
+  "measured": {"loadSeconds": 3.7, "vramGb": 0, "secondsPerChar": 0.13},
+  "measuredNotes": "No persistent server: every call starts voicepeak.exe (about 3.5-3.8 s even for --list-narrator), a 35-character line takes 4.5-4.9 s, a 140-character call about 7 s (25 s of audio). secondsPerChar is 4.7 s / 35 chars for the smoke lines (mostly start-up; a full 140-char call is about 0.05). GPU memory.used moved by about 10 MB during a call (noise): CPU only.",
+  "source": {
+    "code": "commercial product, not downloaded: installed by the user at C:/Program Files/VOICEPEAK/voicepeak.exe (v1.2.23, release.json)",
+    "weights": "bundled in the product, not accessible as files"
+  },
+  "licence": {
+    "code": "proprietary, VOICEPEAK End-User License Agreement (Dreamtonics / AHS)",
+    "weights": "same; 商用可能 6ナレーターセット: commercial use of generated audio allowed; see termsSummary and G:/Gtemp/tts_bench/STATUS/voicepeak.md",
+    "seenAt": [
+      "C:/Program Files/VOICEPEAK/license-ja.txt",
+      "C:/Program Files/VOICEPEAK/license-en.txt",
+      "https://www.ah-soft.com/voice/6nare/",
+      "https://www.ah-soft.com/voice/6nare/eula.html"
+    ]
+  },
+  "termsSummary": "Commercial use allowed without contacting AHS; no credit required (may state VOICEPEAK was used). Forbidden: using the product or its output for research or development of other speech synthesis technology (11(14) installed EULA); distributing generated audio as material; operating the product over a network; making audio for others who do not own it. One licence = one PC. Bench use (own listening test, ASR scoring, nothing published or trained) is not a clear violation but 11(14) is a risk to review: see STATUS file.",
+  "watermark": "none known (未確認)",
+  "changes": ["none: product used read-only (--list-narrator, --list-emotion, -t/-o only)"],
+  "notes": "Preset-only engine. One call at a time (the product itself refuses a second instance with rc 1). Text over 140 characters is split at sentence ends and WAVs are joined with no gap added; the note field says so. Narrators are named by the product Japanese Female 1/2/3/Child, Japanese Male 1/2/3; the website lists them as 女性1-3, 女の子, 男性1-3 (Vol.1). Defaults: female = Japanese Female 1, male = Japanese Male 1 (first of each, arbitrary)."
+}

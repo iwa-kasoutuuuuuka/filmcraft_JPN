@@ -341,6 +341,17 @@ pub struct MediaAnalysisPrefs {
     pub default_language: String,
     /// Speech model (`transcript.models`).
     pub whisper_model: String,
+    /// Caption translation (`captions.translate`): `off` | `libretranslate` | `ollama` | `openai`
+    /// (see [`crate::translate`]).
+    pub translation_engine: String,
+    /// Where a LibreTranslate server answers.
+    pub libre_translate_url: String,
+    /// Where an Ollama server answers (its OpenAI-compatible chat endpoint).
+    pub ollama_url: String,
+    /// Where another OpenAI-compatible chat server answers (LM Studio…).
+    pub chat_url: String,
+    /// The model the chat servers translate with.
+    pub translation_model: String,
 }
 
 impl Default for MediaAnalysisPrefs {
@@ -356,6 +367,11 @@ impl Default for MediaAnalysisPrefs {
             language_auto_detect: true,
             default_language: "en".into(),
             whisper_model: filmcraft_speech::models::DEFAULT_MODEL.into(),
+            translation_engine: "off".into(),
+            libre_translate_url: crate::translate::DEFAULT_LIBRETRANSLATE_URL.into(),
+            ollama_url: crate::translate::DEFAULT_OLLAMA_URL.into(),
+            chat_url: crate::translate::DEFAULT_CHAT_URL.into(),
+            translation_model: crate::translate::DEFAULT_MODEL.into(),
         }
     }
 }
@@ -727,6 +743,8 @@ const MODELS: &[(&str, &str)] =
     &[("whisper-tiny", "Whisper tiny (fastest)"), ("whisper-base", "Whisper base (balanced)"), ("whisper-small", "Whisper small (most accurate)")];
 /// Product names read the same in every language.
 const TTS_ENGINES: &[(&str, &str)] = &[("aivisspeech", "AivisSpeech"), ("voicevox", "VOICEVOX")];
+const TRANSLATION_ENGINES: &[(&str, &str)] =
+    &[("off", "Off"), ("libretranslate", "LibreTranslate"), ("ollama", "Ollama"), ("openai", "OpenAI-compatible server (LM Studio…)")];
 const CACHE_MGMT: &[(&str, &str)] = &[
     ("never", "Do not delete cache files automatically"),
     ("olderThan", "Automatically delete cache files older than"),
@@ -984,6 +1002,16 @@ static CATEGORIES: &[Category] = &[
                     b("mediaAnalysis.languageAutoDetect", "Enable language auto-detection", true),
                     f("mediaAnalysis.defaultLanguage", "Default language", Kind::Choice(LANGUAGES), true),
                     f("mediaAnalysis.whisperModel", "Speech model", Kind::Choice(MODELS), true),
+                ],
+            ),
+            Row::Group(
+                "Caption translation",
+                &[
+                    f("mediaAnalysis.translationEngine", "Translation engine", Kind::Choice(TRANSLATION_ENGINES), true),
+                    f("mediaAnalysis.libreTranslateUrl", "LibreTranslate address", Kind::Text, true),
+                    f("mediaAnalysis.ollamaUrl", "Ollama address", Kind::Text, true),
+                    f("mediaAnalysis.chatUrl", "OpenAI-compatible server address", Kind::Text, true),
+                    f("mediaAnalysis.translationModel", "Translation model", Kind::Text, true),
                 ],
             ),
         ],

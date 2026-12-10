@@ -29,6 +29,7 @@ filmcraft-ogg = { path = "crates/ogg" }
 filmcraft-riff = { path = "crates/riff" }
 filmcraft-h264 = { path = "crates/h264" }
 filmcraft-hevc = { path = "crates/hevc" }
+filmcraft-hevcenc = { path = "crates/hevcenc" }
 filmcraft-vp9 = { path = "crates/vp9" }
 filmcraft-prores = { path = "crates/prores" }
 filmcraft-dnx = { path = "crates/dnx" }
@@ -40,6 +41,7 @@ filmcraft-h264enc = { path = "crates/h264enc" }
 filmcraft-av1enc = { path = "crates/av1enc" }
 filmcraft-audio-dsp = { path = "crates/audio-dsp" }
 filmcraft-frame = { path = "crates/frame" }
+filmcraft-restore = { path = "crates/restore" }
 filmcraft-media = { path = "crates/media" }
 filmcraft-codecs = { path = "crates/codecs" }
 filmcraft-project = { path = "crates/project" }
@@ -96,10 +98,17 @@ debug = "line-tables-only"
 [profile.dev.package.filmcraft-h264]
 opt-level = 3
 
+# Per-pixel restoration loops (deinterlacing in the app's dev builds, the VHS model in tests).
+[profile.dev.package.filmcraft-restore]
+opt-level = 3
+
 [profile.dev.package.filmcraft-h264enc]
 opt-level = 3
 
 [profile.dev.package.filmcraft-hevc]
+opt-level = 3
+
+[profile.dev.package.filmcraft-hevcenc]
 opt-level = 3
 
 [profile.dev.package.filmcraft-prores]

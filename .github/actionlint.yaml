@@ -1,0 +1,9 @@
+# actionlint configuration (the `lint` job in packaging-lint.yml).
+#
+# ci.yml pins its Linux runners to `ubuntu-26.04` (see the comment there).
+# GitHub hosts that image, but actionlint 1.7.12 predates it and reports the
+# label as unknown. Declaring it here keeps the lint job green; drop this entry
+# once an actionlint release knows the label.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04

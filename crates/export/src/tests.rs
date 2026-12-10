@@ -293,10 +293,7 @@ fn dnxhr_export_roundtrip() {
 /// `burn_captions` or above the caption.
 #[test]
 fn caption_burn_in_h264_ffmpeg_oracle() {
-    let Some(ffmpeg) = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"].into_iter().find(|p| std::path::Path::new(p).exists()) else {
-        eprintln!("ffmpeg not found; skipping oracle test");
-        return;
-    };
+    let Some(ffmpeg) = filmcraft_testkit::ffmpeg_or_skip("caption burn-in oracle") else { return };
     let mut p = Project::new("cap");
     let (w, h) = (640u32, 360u32);
     let g = GeneratorSource::new(Generator::ColorMatte { color: [0.0, 0.0, 0.2, 1.0] }, w, h, FrameRate::FPS_24, Tick(2 * TICKS_PER_SECOND));
@@ -332,6 +329,8 @@ fn caption_burn_in_h264_ffmpeg_oracle() {
         speaker: None,
         cue_id: None,
         settings: String::new(),
+        words: Vec::new(),
+        emphasis: false,
     });
     let q = p.sequence_mut(seq).unwrap();
     q.video_tracks[0].items.push(v);
@@ -343,7 +342,7 @@ fn caption_burn_in_h264_ffmpeg_oracle() {
         let path = tmp(if burn { "burn.mp4" } else { "noburn.mp4" });
         let s = ExportSettings { format: Format::H264, path: path.clone(), include_audio: false, burn_captions: burn, ..Default::default() };
         export(&p, seq, &s, &m, &Progress::default()).unwrap();
-        let out = std::process::Command::new(ffmpeg)
+        let out = std::process::Command::new(&ffmpeg)
             .args(["-v", "error", "-i", &path, "-vf", "select=eq(n\\,12)", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
             .output()
             .unwrap();
@@ -428,6 +427,21 @@ fn hdr_exports_signal_pq_and_hlg() {
         }
         eprintln!("{path}:\n{txt}");
     }
+}
+
+/// Regression (Linux CI): an SDR ProRes export had no `colr`, so ffprobe builds that read the colour
+/// only from the container (Ubuntu 24.04's) reported none. It now carries a BT.709 `nclc`.
+#[test]
+fn sdr_prores_mov_carries_a_rec709_colr() {
+    let (p, seq, m) = project();
+    let path = tmp("sdr-colr.mov");
+    let s = ExportSettings { format: Format::ProRes, path: path.clone(), include_audio: false, ..Default::default() };
+    export(&p, seq, &s, &m, &Progress::default()).unwrap();
+    let bytes: Arc<[u8]> = std::fs::read(&path).unwrap().into();
+    let mov = filmcraft_isobmff::open(bytes).unwrap();
+    let vt = &mov.tracks[mov.track_of_kind(filmcraft_isobmff::TrackKind::Video).unwrap()];
+    let color = vt.entries[0].video.as_ref().and_then(|v| v.color.clone());
+    assert_eq!(color, Some(filmcraft_isobmff::ColorInfo::Nclc { primaries: 1, transfer: 1, matrix: 1 }), "{path}");
 }
 
 /// A hardware encoder that fails on its first picture (`hw`): only for exports whose path says so.
@@ -524,4 +538,20 @@ fn rgbf_to_p010_is_the_10_bit_conversion() {
     }
     // short buffers are left alone
     rgbf_to_p010(&rgb[..3], w, h, kr, kb, &mut y, &mut uv);
+}
+
+/// Regression: a sequence at a low sample rate (a 3GP clip's 16 kHz mono AAC) failed to export
+/// as H.264 / AAC: the preset's 320 kb/s is more than an AAC frame can hold at 16 kHz.
+#[test]
+fn aac_encodes_at_low_sample_rates_with_a_high_preset_bitrate() {
+    for (rate, ch) in [(8_000u32, 1u32), (16_000, 1), (22_050, 2), (32_000, 6), (48_000, 2), (96_000, 2)] {
+        let mut s = ExportSettings::default();
+        s.audio.bitrate_kbps = 512;
+        let enc = aac_factory(Format::H264, rate, ch, &s).unwrap();
+        assert!(enc.is_ok(), "{rate} Hz × {ch}: {:?}", enc.err().map(|e| e.to_string()));
+        let b = aac_bitrate(rate, ch, 320);
+        assert!(b <= 6144 * ch * rate / 1024 && b >= 1000 * ch, "{rate} × {ch}: {b}");
+    }
+    assert_eq!(aac_bitrate(48_000, 2, 320), 320_000, "unchanged where it fits");
+    assert_eq!(aac_bitrate(0, 0, 320), 1000, "hostile settings give a bitrate, not a panic");
 }

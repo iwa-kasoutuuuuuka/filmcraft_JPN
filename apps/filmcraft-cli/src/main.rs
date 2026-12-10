@@ -174,6 +174,10 @@ fn format_for(path: &str) -> Option<&'static str> {
 
 #[tokio::main]
 async fn main() {
+    // an audio plug-in scan's helper process (see filmcraft_platform::plugin_scan)
+    if let Some(code) = filmcraft_platform::plugin_scan_helper() {
+        std::process::exit(code);
+    }
     if matches!(std::env::args().nth(1).as_deref(), Some("--version" | "-V")) {
         println!("filmcraft-cli {}", env!("CARGO_PKG_VERSION"));
         return;

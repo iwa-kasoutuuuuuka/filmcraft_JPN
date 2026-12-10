@@ -14,6 +14,9 @@ pub mod aaf_omf;
 pub mod agent_project;
 pub mod anime;
 pub mod audio_plugins;
+pub mod auto_edit;
+pub mod auto_edit_multicam;
+pub mod auto_edit_presets;
 pub mod autosave;
 pub mod autoswitch;
 pub mod captions;
@@ -24,10 +27,13 @@ pub mod color;
 pub mod commands;
 pub mod creator;
 pub mod demo;
+pub mod end_screen;
 pub mod essential_sound;
 pub mod export_tools;
+pub mod finishing;
 pub mod graphic_templates;
 pub mod graphics;
+pub mod highlights;
 pub mod interchange;
 pub mod keyboard;
 pub mod masks;
@@ -35,6 +41,7 @@ pub mod media_browser;
 pub mod media_pool;
 pub mod mixer;
 pub mod multicam;
+pub mod multicam_speech;
 pub mod narration;
 pub mod narration_credits;
 pub mod panels;
@@ -45,8 +52,12 @@ pub mod project_manager;
 pub mod project_panel;
 pub mod project_tools;
 pub mod proxies;
+pub mod publish;
+pub mod reactions;
+pub mod reactions_sfx;
 pub mod relink;
 pub mod remix;
+pub mod restore;
 pub mod scene_detect;
 pub mod scopes;
 pub mod script_tools;
@@ -60,6 +71,7 @@ pub mod speech_synth;
 pub mod sync;
 pub mod text_style;
 pub mod transcript;
+pub mod translate;
 pub mod trim;
 pub mod vertical;
 pub mod voiceover;
@@ -376,6 +388,8 @@ pub struct Session {
     pub autoswitch_jobs: Vec<autoswitch::PendingSwitch>,
     /// Effect presets (built-in + the user's, persisted in the data directory).
     pub presets: presets::PresetLibrary,
+    /// Saved Auto Edit settings (persisted in the data directory).
+    pub auto_edit_presets: auto_edit_presets::AutoEditPresets,
     /// Export presets (built-in + the user's, persisted in the data directory) and favourites.
     pub export_presets: export_tools::ExportPresetLibrary,
     /// The export queue (session state, not saved with the project).
@@ -388,6 +402,9 @@ pub struct Session {
     /// Speech synthesiser for `speech.synthesize` (None = the Qwen3-TTS helper script run as an
     /// external process). Hosts and tests install one here.
     pub synthesizer: Option<Arc<dyn filmcraft_speech::Synthesizer>>,
+    /// How caption translation reaches a local translation server (None = the built-in HTTP
+    /// client). Hosts and tests install one here.
+    pub http_json: Option<Arc<dyn translate::HttpJson>>,
     /// The Events panel log: failed commands, job results, auto-save errors, messages.
     pub log: panels::EventLog,
     /// Media Browser navigation (directory, back / forward history, selected files).
@@ -414,6 +431,9 @@ pub struct Session {
     /// `.fcproj` beside their video; see [`agent_project`]). Off in the desktop app; commands
     /// override it with `saveProject`.
     pub save_project_on_export: bool,
+    /// Open audio plug-in editor windows (`audioPlugins.openEditor`; pumped by
+    /// [`Session::poll_persistence`]).
+    pub plugin_editors: Vec<audio_plugins::OpenEditor>,
 }
 
 /// An export advanced a batch at a time on the host's thread ([`Session::pump_jobs`]).
@@ -495,11 +515,13 @@ impl Session {
             scene_jobs: Vec::new(),
             autoswitch_jobs: Vec::new(),
             presets: Default::default(),
+            auto_edit_presets: Default::default(),
             export_presets: Default::default(),
             export_queue: Default::default(),
             stepped: Vec::new(),
             transcriber: None,
             synthesizer: None,
+            http_json: None,
             log: Default::default(),
             browser: Default::default(),
             exec_depth: 0,
@@ -508,6 +530,7 @@ impl Session {
             japanese_text: false,
             system_language: None,
             save_project_on_export: false,
+            plugin_editors: Vec::new(),
         }
     }
 
@@ -560,6 +583,7 @@ impl Session {
         self.media.set_use_proxies(self.prefs.media.enable_proxies);
         self.shortcuts.set_dir(&cfg.data_dir);
         self.presets.set_dir(&cfg.data_dir);
+        let _ = self.auto_edit_presets.set_dir(&cfg.data_dir);
         self.export_presets.set_dir(&cfg.data_dir);
         self.prefs_path = Some(prefs_path);
         self.data_dir = Some(cfg.data_dir.clone());
@@ -611,6 +635,7 @@ impl Session {
         masks::poll(self);
         scene_detect::poll(self);
         autoswitch::poll(self);
+        audio_plugins::pump_editors(self);
         export_tools::pump_queue(self, false);
         panels::log_jobs(self);
         // why a stream plays in software (once per reason): otherwise playback is just slow
@@ -1045,6 +1070,10 @@ mod audio_effects_tests;
 #[cfg(test)]
 mod audio_plugins_tests;
 #[cfg(test)]
+mod auto_edit_presets_tests;
+#[cfg(test)]
+mod auto_edit_tests;
+#[cfg(test)]
 mod autosave_tests;
 #[cfg(test)]
 mod autoswitch_tests;
@@ -1059,11 +1088,17 @@ mod color_tests;
 #[cfg(test)]
 mod creator_tests;
 #[cfg(test)]
+mod end_screen_tests;
+#[cfg(test)]
 mod essential_sound_tests;
 #[cfg(test)]
 mod export_tests;
 #[cfg(test)]
 mod file_tests;
+#[cfg(test)]
+mod finishing_tests;
+#[cfg(test)]
+mod highlights_tests;
 #[cfg(test)]
 mod image_sequence_tests;
 #[cfg(test)]
@@ -1076,6 +1111,8 @@ mod media_browser_tests;
 mod media_test_util;
 #[cfg(test)]
 mod mixer_tests;
+#[cfg(test)]
+mod multicam_speech_tests;
 #[cfg(test)]
 mod multicam_tests;
 #[cfg(test)]
@@ -1095,9 +1132,15 @@ mod project_panel_tests;
 #[cfg(test)]
 mod proxies_tests;
 #[cfg(test)]
+mod publish_tests;
+#[cfg(test)]
+mod reactions_tests;
+#[cfg(test)]
 mod relink_tests;
 #[cfg(test)]
 mod remix_tests;
+#[cfg(test)]
+mod restore_tests;
 #[cfg(test)]
 mod scopes_tests;
 #[cfg(test)]
@@ -1120,6 +1163,8 @@ mod tests;
 mod text_style_tests;
 #[cfg(test)]
 mod transcript_tests;
+#[cfg(test)]
+mod translate_tests;
 #[cfg(test)]
 mod trim_tests;
 #[cfg(test)]

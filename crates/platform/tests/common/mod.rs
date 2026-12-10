@@ -46,7 +46,7 @@ pub const FIXTURES: &[(&str, &[&str])] = &[
             "-tag:v",
             "hvc1",
             "-x265-params",
-            "log-level=error:bframes=4:keyint=24:min-keyint=24:scenecut=0:open-gop=1",
+            "log-level=error:bframes=4:keyint=24:min-keyint=24:scenecut=0:open-gop=1:frame-threads=1",
             "-pix_fmt",
             "yuv420p",
         ],
@@ -67,7 +67,7 @@ pub const FIXTURES: &[(&str, &[&str])] = &[
             "-tag:v",
             "hvc1",
             "-x265-params",
-            "log-level=error:bframes=4:keyint=24:min-keyint=24:scenecut=0",
+            "log-level=error:bframes=4:keyint=24:min-keyint=24:scenecut=0:frame-threads=1",
             "-pix_fmt",
             "yuv420p10le",
         ],
@@ -132,7 +132,8 @@ pub fn assert_same(what: &str, a: &[DecodedFrame], b: &[DecodedFrame]) {
     let pb: Vec<i64> = b.iter().map(|f| f.pts).collect();
     assert_eq!(pa, pb, "{what}: pts sequence");
     for (x, y) in a.iter().zip(b) {
-        let (fx, fy) = (&x.frame, &y.frame);
+        // (GPU pictures compare by their read-back)
+        let (fx, fy) = (&*x.frame.cpu(), &*y.frame.cpu());
         assert_eq!((fx.width, fx.height, fx.par, fx.color), (fy.width, fy.height, fy.par, fy.color), "{what}: pts {} geometry / colour", x.pts);
         match (&fx.data, &fy.data) {
             (PixelData::Yuv8 { planes: p, chroma: c, .. }, PixelData::Yuv8 { planes: q, chroma: d, .. }) => {

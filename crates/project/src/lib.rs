@@ -32,7 +32,7 @@ use filmcraft_media::{Generator, MediaInfo};
 use filmcraft_time::{FrameRate, TICKS_PER_SECOND, Tick, TimeRange};
 use serde::{Deserialize, Serialize};
 
-pub use caption::{Caption, CaptionAlign, CaptionAnchor, CaptionFormat, CaptionStyle, CaptionTrack, plain_text};
+pub use caption::{Caption, CaptionAlign, CaptionAnchor, CaptionFormat, CaptionStyle, CaptionTrack, CaptionWord, MAX_CAPTION_WORDS, plain_text};
 pub use effect::{EffectDef, EffectInstance, EffectKind, ParamDef, ParamKind, PluginRef, all_effect_defs, effect_defs, find_effect};
 pub use essential::{AudioType, EssentialSound};
 pub use find::{FindOp, FindQuery, FindRow, SearchBin};
@@ -178,6 +178,143 @@ pub struct Interpretation {
     /// is edited into a sequence. None = one stereo clip of the first two channels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio_channels: Option<AudioChannelMap>,
+    /// Field Order: override how the footage's frames are scanned (None = from the file's
+    /// metadata, or measured from the pictures when the file does not say).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field_order: Option<SourceFieldOrder>,
+    /// VHS Repair: the damage of an analogue capture (levels, line jitter, chroma delay and bleed,
+    /// head-switching noise, dropouts, dot crawl, flicker, noise), fixed on the decoded Y'CbCr
+    /// frames before anything else (None = off).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vhs: Option<VhsRepair>,
+}
+
+/// Interpret Footage ▸ VHS Repair (analogue captures).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct VhsRepair {
+    /// Bottom lines hidden (head-switching noise); 0 = off.
+    pub head_switch_lines: u32,
+    pub head_switch_fill: HeadSwitchFill,
+    /// Chroma delay in pixels: positive when colour lies to the right of the luma edges; the
+    /// colour is moved back by this much.
+    pub chroma_delay: f32,
+    /// The capture's luma black and white as 8-bit code values, mapped to 16 and 235 (BT.601).
+    pub black: f32,
+    pub white: f32,
+    /// Straighten line jitter (time-base error).
+    pub line_jitter: bool,
+    /// Chroma bleed to undo: the width (Gaussian σ) of the sideways colour smear in pixels; 0 = off.
+    pub chroma_bleed: f32,
+    /// Fill dropout streaks from the neighbouring frames.
+    pub dropouts: bool,
+    /// Cancel dot crawl and rainbows in still parts of the picture.
+    pub dot_crawl: bool,
+    /// Even out frame-to-frame brightness flicker.
+    pub flicker: bool,
+    /// Motion-compensated noise reduction: 0 = off, 1 = standard, up to 4.
+    pub denoise: f32,
+}
+
+impl Default for VhsRepair {
+    fn default() -> Self {
+        VhsRepair {
+            head_switch_lines: 0,
+            head_switch_fill: HeadSwitchFill::Black,
+            chroma_delay: 0.0,
+            black: 16.0,
+            white: 235.0,
+            line_jitter: false,
+            chroma_bleed: 0.0,
+            dropouts: false,
+            dot_crawl: false,
+            flicker: false,
+            denoise: 0.0,
+        }
+    }
+}
+
+impl VhsRepair {
+    /// Whether the repair changes nothing.
+    pub fn is_identity(&self) -> bool {
+        self.head_switch_lines == 0
+            && self.chroma_delay == 0.0
+            && self.black == 16.0
+            && self.white == 235.0
+            && !self.line_jitter
+            && (self.chroma_bleed.is_nan() || self.chroma_bleed <= 0.0)
+            && !self.dropouts
+            && !self.dot_crawl
+            && !self.flicker
+            && (self.denoise.is_nan() || self.denoise <= 0.0)
+    }
+}
+
+/// How the hidden head-switching lines are filled.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HeadSwitchFill {
+    /// Black, like a TV's overscan.
+    #[default]
+    Black,
+    /// The last clean line of the same field, repeated.
+    Extend,
+}
+
+impl HeadSwitchFill {
+    pub fn id(self) -> &'static str {
+        match self {
+            HeadSwitchFill::Black => "black",
+            HeadSwitchFill::Extend => "extend",
+        }
+    }
+    pub fn parse(s: &str) -> Option<HeadSwitchFill> {
+        match s.to_ascii_lowercase().as_str() {
+            "black" => Some(HeadSwitchFill::Black),
+            "extend" | "repeat" => Some(HeadSwitchFill::Extend),
+            _ => None,
+        }
+    }
+}
+
+/// How the frames of a piece of footage are scanned (Interpret Footage ▸ Field Order).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SourceFieldOrder {
+    /// Whole frames (no fields).
+    Progressive,
+    /// Interlaced, upper (even-line) field first.
+    UpperFirst,
+    /// Interlaced, lower (odd-line) field first.
+    LowerFirst,
+}
+
+impl SourceFieldOrder {
+    pub const ALL: [SourceFieldOrder; 3] = [SourceFieldOrder::Progressive, SourceFieldOrder::UpperFirst, SourceFieldOrder::LowerFirst];
+    /// Stable id for commands and files.
+    pub fn id(self) -> &'static str {
+        match self {
+            SourceFieldOrder::Progressive => "progressive",
+            SourceFieldOrder::UpperFirst => "upperFirst",
+            SourceFieldOrder::LowerFirst => "lowerFirst",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            SourceFieldOrder::Progressive => "No Fields (Progressive Scan)",
+            SourceFieldOrder::UpperFirst => "Upper Field First",
+            SourceFieldOrder::LowerFirst => "Lower Field First",
+        }
+    }
+    /// Parses an id, a label or the short forms `upper` / `lower` / `none`.
+    pub fn parse(s: &str) -> Option<SourceFieldOrder> {
+        match s.to_ascii_lowercase().as_str() {
+            "progressive" | "none" | "nofields" => Some(SourceFieldOrder::Progressive),
+            "upper" | "upperfirst" | "tff" | "top" => Some(SourceFieldOrder::UpperFirst),
+            "lower" | "lowerfirst" | "bff" | "bottom" => Some(SourceFieldOrder::LowerFirst),
+            _ => Self::ALL.into_iter().find(|o| o.label().eq_ignore_ascii_case(s)),
+        }
+    }
 }
 
 /// Modify ▸ Audio Channels: the clip channel format and, per audio clip, the source channels it
@@ -1526,6 +1663,8 @@ mod tests {
             speaker: Some("Ann".into()),
             cue_id: Some("1".into()),
             settings: "line:90%".into(),
+            words: Vec::new(),
+            emphasis: false,
         });
         p.sequence_mut(seq).unwrap().caption_tracks.push(ct);
         let q = Project::from_json(&p.to_json()).unwrap();

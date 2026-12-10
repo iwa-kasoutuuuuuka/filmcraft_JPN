@@ -723,10 +723,84 @@ impl Default for ProjectManagerDraft {
 /// Colour dialogs: drafts are applied with one engine command on OK.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ColorDialog {
-    /// `clip.interpretFootage`: the media items and the chosen colour space id ("auto" = metadata).
-    Interpret { items: Vec<u64>, color_space: String },
+    /// `clip.interpretFootage`: the media items, the chosen colour space id ("auto" = metadata)
+    /// and field order id ("auto" = metadata, else measured; "" in older states = auto).
+    Interpret {
+        items: Vec<u64>,
+        color_space: String,
+        #[serde(default)]
+        field_order: String,
+        /// VHS Repair draft, and the stored value it started from (applied only when changed).
+        #[serde(default)]
+        vhs: VhsDraft,
+        #[serde(default)]
+        vhs_was: VhsDraft,
+    },
     /// `sequence.colorSettings`.
     Sequence { working_space: String, wide_gamut: bool, auto_tone_map: bool },
+}
+
+/// Interpret Footage ▸ VHS Repair as edited in the dialog (`clip.vhsRepair` on OK).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VhsDraft {
+    pub enabled: bool,
+    pub head_switch_lines: u32,
+    /// "black" | "extend"
+    pub fill: String,
+    pub chroma_delay: f32,
+    /// 8-bit luma code values mapped to 16 / 235.
+    pub black: f32,
+    pub white: f32,
+    pub line_jitter: bool,
+    /// Width of the chroma smear undone (pixels; 0 = off).
+    pub chroma_bleed: f32,
+    pub dropouts: bool,
+    pub dot_crawl: bool,
+    pub flicker: bool,
+    /// Noise reduction strength (0 = off, 1 = standard).
+    pub denoise: f32,
+}
+
+impl Default for VhsDraft {
+    fn default() -> Self {
+        VhsDraft {
+            enabled: false,
+            head_switch_lines: 0,
+            fill: "black".into(),
+            chroma_delay: 0.0,
+            black: 16.0,
+            white: 235.0,
+            line_jitter: false,
+            chroma_bleed: 0.0,
+            dropouts: false,
+            dot_crawl: false,
+            flicker: false,
+            denoise: 0.0,
+        }
+    }
+}
+
+impl VhsDraft {
+    pub fn from_repair(r: Option<filmcraft_project::VhsRepair>) -> VhsDraft {
+        match r {
+            None => VhsDraft::default(),
+            Some(r) => VhsDraft {
+                enabled: true,
+                head_switch_lines: r.head_switch_lines,
+                fill: r.head_switch_fill.id().into(),
+                chroma_delay: r.chroma_delay,
+                black: r.black,
+                white: r.white,
+                line_jitter: r.line_jitter,
+                chroma_bleed: r.chroma_bleed,
+                dropouts: r.dropouts,
+                dot_crawl: r.dot_crawl,
+                flicker: r.flicker,
+                denoise: r.denoise,
+            },
+        }
+    }
 }
 
 /// The Audio Gain dialog (Clip ▸ Audio Gain…, G).

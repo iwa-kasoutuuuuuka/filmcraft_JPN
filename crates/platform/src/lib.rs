@@ -21,6 +21,11 @@
 //! Pictures are the software decoder's: same planes (bit-exact on the parity fixtures), colour,
 //! pixel aspect, pts and presentation order, so the two are interchangeable.
 //!
+//! On Windows the decoded pictures can also stay on the GPU: [`enable_gpu_frames`] (called by the
+//! app with the compositor's wgpu device) makes Media Foundation hand out shared Direct3D textures
+//! ([`filmcraft_frame::PixelData::Gpu`]) that the compositor samples where they are
+//! ([`d3dshare`]), instead of reading every picture back into system memory and uploading it again.
+//!
 //! On Windows, [`register`] also puts Media Foundation hardware encoders (the GPU's media engine)
 //! in front of ours for MP4 / MOV exports (`filmcraft_export::register_encoder`; Export ▸
 //! Performance, `filmcraft_export::hw`): H.264, and HEVC, which has no encoder of our own. They
@@ -30,7 +35,10 @@
 //!
 //! Audio plug-in hosting lives here too ([`audio_plugins`], ADR 0002): [`register_audio_plugins`]
 //! registers the VST3 host (Windows) with `filmcraft_audio_dsp::plugin`; plug-ins then appear as
-//! audio effects (Audio Effects ▸ VST3) after a scan.
+//! audio effects (Audio Effects ▸ VST3) after a scan. Each plug-in is scanned in a helper process
+//! ([`plugin_scan`]: the executable answers [`plugin_scan_helper`]), so one that crashes or hangs is
+//! blocked instead of taking FilmCraft down; a plug-in's own editor window opens on a plug-in GUI
+//! thread (`vst3host`).
 //!
 //! Small OS queries live here too: the display language ([`locale`]) and process / thread CPU
 //! time for the performance counters ([`cputime`]).
@@ -42,6 +50,9 @@
 
 pub mod audio_plugins;
 pub mod cputime;
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub mod d3dshare;
 pub mod hybrid;
 pub mod locale;
 #[cfg(windows)]
@@ -50,6 +61,7 @@ pub mod mediafoundation;
 #[cfg(windows)]
 #[allow(unsafe_code)]
 pub mod mfencode;
+pub mod plugin_scan;
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 pub mod videotoolbox;
@@ -59,6 +71,7 @@ pub mod vst3host;
 
 pub use audio_plugins::register_audio_plugins;
 pub use hybrid::HybridDecoder;
+pub use plugin_scan::plugin_scan_helper;
 
 /// What [`register`] made available.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,6 +103,21 @@ pub fn register() -> Availability {
     #[cfg(not(any(target_os = "macos", windows)))]
     {
         Availability::Unavailable("no hardware video decoder for this system yet")
+    }
+}
+
+/// Hand hardware-decoded pictures to the GPU compositor on `device` without copying them through
+/// system memory (Windows with wgpu on Direct3D 12; see [`d3dshare`]). Call once the device exists,
+/// before media is opened. `Err` (why): pictures are read back as before; nothing else changes.
+pub fn enable_gpu_frames(device: &wgpu::Device) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        d3dshare::enable(device)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = device;
+        Err("GPU pictures are implemented for Windows (Media Foundation) only".into())
     }
 }
 

@@ -943,6 +943,37 @@ mod http {
     }
 }
 
+/// Why [`post_json`] failed.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PostError {
+    /// Nothing answers at the address (refused, unreachable, timed out connecting).
+    Unreachable,
+    /// The server answered with an HTTP error: status and the start of its body.
+    Status(u16, String),
+    /// Anything else (too large, not JSON, timed out, no HTTP client in this build).
+    Other(String),
+}
+
+/// POST `body` as JSON to a plain `http://` URL (a translation server on this machine or the
+/// local network) and parse the JSON answer (at most `max` bytes). No proxy is used and
+/// redirects are not followed. It is the engine client's own HTTP client, so it exists with the
+/// `tts` feature on native targets only.
+pub fn post_json(url: &str, body: &Value, timeout: Duration, max: u64) -> Result<Value, PostError> {
+    let bytes = serde_json::to_vec(body).map_err(|e| PostError::Other(e.to_string()))?;
+    let req = http::Req { url: url.to_string(), query: Vec::new(), body: Some(bytes), timeout, max: max.max(1) };
+    match http::send(&req) {
+        Ok((status, answer)) if (200..300).contains(&status) => serde_json::from_slice(&answer).map_err(|e| PostError::Other(format!("not JSON ({e})"))),
+        Ok((status, answer)) => {
+            let text = String::from_utf8_lossy(answer.get(..answer.len().min(2000)).unwrap_or_default()).into_owned();
+            Err(PostError::Status(status, text.chars().take(500).collect()))
+        }
+        Err(http::Fail::Connect) => Err(PostError::Unreachable),
+        Err(http::Fail::TooLarge) => Err(PostError::Other(format!("the answer is larger than {} MB", max >> 20))),
+        Err(http::Fail::Unavailable(why)) => Err(PostError::Other(why)),
+        Err(http::Fail::Other(e)) => Err(PostError::Other(e)),
+    }
+}
+
 // ------------------------------------------------------------------------------------- synthesizer
 
 /// A local engine behind the [`Synthesizer`] trait, so scripts (`script.synthesize`), the anime

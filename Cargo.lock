@@ -1787,7 +1787,10 @@ dependencies = [
  "eframe",
  "egui",
  "filmcraft-engine",
+ "filmcraft-gpu",
  "filmcraft-platform",
+ "filmcraft-project",
+ "filmcraft-time",
  "filmcraft-ui-egui",
  "log",
  "muda",
@@ -1898,6 +1901,7 @@ dependencies = [
  "filmcraft-mxf",
  "filmcraft-ogg",
  "filmcraft-platform",
+ "filmcraft-testkit",
  "filmcraft-time",
  "serde_json",
  "tokio",
@@ -1985,6 +1989,7 @@ dependencies = [
  "filmcraft-mxf",
  "filmcraft-project",
  "filmcraft-render",
+ "filmcraft-restore",
  "filmcraft-scopes",
  "filmcraft-speech",
  "filmcraft-testkit",
@@ -2004,6 +2009,7 @@ version = "0.2.0"
 dependencies = [
  "filmcraft-aac",
  "filmcraft-audio-dsp",
+ "filmcraft-av1",
  "filmcraft-av1enc",
  "filmcraft-codecs",
  "filmcraft-color",
@@ -2012,7 +2018,9 @@ dependencies = [
  "filmcraft-frame",
  "filmcraft-geom",
  "filmcraft-h264enc",
+ "filmcraft-hevcenc",
  "filmcraft-isobmff",
+ "filmcraft-matroska",
  "filmcraft-media",
  "filmcraft-mxf",
  "filmcraft-project",
@@ -2058,6 +2066,7 @@ version = "0.2.0"
 dependencies = [
  "filmcraft-color",
  "filmcraft-time",
+ "log",
  "rayon",
  "serde",
 ]
@@ -2129,6 +2138,17 @@ name = "filmcraft-hevc"
 version = "0.2.0"
 dependencies = [
  "filmcraft-bitstream",
+ "filmcraft-testkit",
+ "rayon",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "filmcraft-hevcenc"
+version = "0.2.0"
+dependencies = [
+ "filmcraft-bitstream",
+ "filmcraft-hevc",
  "filmcraft-testkit",
  "rayon",
  "thiserror 2.0.21",
@@ -2233,6 +2253,8 @@ dependencies = [
  "filmcraft-color",
  "filmcraft-export",
  "filmcraft-frame",
+ "filmcraft-geom",
+ "filmcraft-gpu",
  "filmcraft-h264enc",
  "filmcraft-isobmff",
  "filmcraft-media",
@@ -2245,8 +2267,10 @@ dependencies = [
  "objc2-core-media",
  "objc2-core-video",
  "objc2-video-toolbox",
+ "pollster 0.4.0",
  "serde_json",
  "vst3",
+ "wgpu",
  "windows 0.62.2",
 ]
 
@@ -2287,6 +2311,7 @@ dependencies = [
  "filmcraft-media",
  "filmcraft-platform",
  "filmcraft-project",
+ "filmcraft-restore",
  "filmcraft-text",
  "filmcraft-time",
  "image",
@@ -2294,6 +2319,16 @@ dependencies = [
  "rustix 1.1.5",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "filmcraft-restore"
+version = "0.2.0"
+dependencies = [
+ "filmcraft-frame",
+ "filmcraft-media",
+ "filmcraft-time",
+ "rayon",
 ]
 
 [[package]]
@@ -2396,6 +2431,7 @@ name = "filmcraft-vp9"
 version = "0.2.0"
 dependencies = [
  "filmcraft-bitstream",
+ "filmcraft-testkit",
  "rayon",
  "thiserror 2.0.21",
 ]
