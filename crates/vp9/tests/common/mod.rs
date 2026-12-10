@@ -158,13 +158,10 @@ pub fn fixture(name: &str) -> &'static Fixture {
     FIXTURES.iter().find(|f| f.name == name).unwrap_or_else(|| panic!("unknown fixture {name}"))
 }
 
+/// ffmpeg from `filmcraft-testkit` (PATH, `FILMCRAFT_FFMPEG`, well-known directories), or `None`
+/// after printing `SKIPPED`; a failure with `FILMCRAFT_REQUIRE_ORACLES=1` (CI).
 pub fn ffmpeg() -> Option<PathBuf> {
-    for p in ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"] {
-        if Path::new(p).exists() {
-            return Some(PathBuf::from(p));
-        }
-    }
-    None
+    filmcraft_testkit::ffmpeg_or_skip("vp9")
 }
 
 pub fn fixtures_dir() -> PathBuf {

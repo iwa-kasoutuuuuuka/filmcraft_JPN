@@ -32,6 +32,64 @@ pub fn fixtures_dir(sub: &str) -> PathBuf {
     d
 }
 
+/// File in the fixtures root naming the ffmpeg (first line of `ffmpeg -version`) whose output the
+/// fixtures under it are.
+pub const ORACLE_STAMP: &str = ".oracle-version";
+
+/// Keep the fixtures root in step with the ffmpeg that runs the tests (called once per process when
+/// [`crate::ffmpeg`] finds the tool): fixtures and the reference decodes made from them belong to
+/// the ffmpeg that made them, and a newer ffmpeg next to old fixtures compared one version's
+/// encodes against another's decodes.
+pub fn sync_with_oracle(ffmpeg: &Path) {
+    let out = std::process::Command::new(ffmpeg).args(["-hide_banner", "-version"]).output();
+    let Some(version) = out.ok().filter(|o| o.status.success()).and_then(|o| String::from_utf8_lossy(&o.stdout).lines().next().map(|l| l.trim().to_string()))
+    else {
+        return;
+    };
+    if !version.is_empty() {
+        sync_root(&fixtures_root(), &version);
+    }
+}
+
+/// [`sync_with_oracle`] for a given root and version line. A root without a stamp is adopted (its
+/// fixtures are kept and stamped); a root stamped with another version is moved aside and deleted,
+/// so every fixture is made again. Returns whether the old fixtures were discarded.
+pub fn sync_root(root: &Path, version: &str) -> bool {
+    let stamp = root.join(ORACLE_STAMP);
+    let mut discarded = false;
+    match std::fs::read_to_string(&stamp) {
+        Ok(s) if s.trim() == version => return false,
+        Ok(old) => {
+            // a rename is atomic: other processes see either the old root or none
+            let name = root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "fixtures".into());
+            let stale = root.with_file_name(format!("{name}.stale-{}", std::process::id()));
+            match std::fs::rename(root, &stale) {
+                Ok(()) => {
+                    eprintln!("fixtures: made by `{}`, tests run `{version}`: regenerating", old.trim());
+                    let _ = std::fs::remove_dir_all(&stale);
+                    discarded = true;
+                }
+                Err(e) => {
+                    // a file still open elsewhere (Windows): keep them, say so, and try next run
+                    eprintln!(
+                        "fixtures: made by `{}`, tests run `{version}`, but {} could not be moved aside ({e}); delete it to regenerate",
+                        old.trim(),
+                        root.display()
+                    );
+                    return false;
+                }
+            }
+        }
+        Err(_) => {}
+    }
+    let _ = std::fs::create_dir_all(root);
+    let tmp = temp_path(&stamp);
+    if std::fs::write(&tmp, format!("{version}\n")).is_ok() && std::fs::rename(&tmp, &stamp).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    discarded
+}
+
 /// A temporary sibling of `out` that no other thread or process will pick: the stem gets
 /// `.tmp-<pid>-<thread>-<n>` and the extension is kept (ffmpeg chooses the muxer from it).
 pub fn temp_path(out: &Path) -> PathBuf {
@@ -149,6 +207,31 @@ mod tests {
         // cached: the generator is not called again
         let p2 = generate(&out, |_| panic!("regenerated")).unwrap();
         assert_eq!(p, p2);
+    }
+
+    /// Fixtures are kept while the ffmpeg stays the same, adopted when unstamped, and discarded
+    /// when another ffmpeg made them (Windows CI went from ffmpeg 9.0.2 to 9.1.0, Linux from 6.1 to
+    /// 8.0, and old fixtures would have been compared with the new version's decodes).
+    #[test]
+    fn fixtures_follow_the_oracle_version() {
+        let root = std::env::temp_dir().join(format!("filmcraft-testkit-stamp-{}", std::process::id())).join("fixtures");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("codecs")).unwrap();
+        std::fs::write(root.join("codecs").join("old.mp4"), b"made by an unknown ffmpeg").unwrap();
+        // unstamped: adopted
+        assert!(!sync_root(&root, "ffmpeg version 9.0.2"));
+        assert!(root.join("codecs").join("old.mp4").exists());
+        assert_eq!(std::fs::read_to_string(root.join(ORACLE_STAMP)).unwrap().trim(), "ffmpeg version 9.0.2");
+        // same version: kept
+        assert!(!sync_root(&root, "ffmpeg version 9.0.2"));
+        assert!(root.join("codecs").join("old.mp4").exists());
+        // another version: discarded and restamped
+        assert!(sync_root(&root, "ffmpeg version 9.1.0"));
+        assert!(!root.join("codecs").exists());
+        assert_eq!(std::fs::read_to_string(root.join(ORACLE_STAMP)).unwrap().trim(), "ffmpeg version 9.1.0");
+        let parent = root.parent().unwrap();
+        assert!(std::fs::read_dir(parent).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().contains(".stale-")), "the old root is deleted");
+        let _ = std::fs::remove_dir_all(parent);
     }
 
     /// Regression: `publish` used to rename over an existing fixture, so two test threads that

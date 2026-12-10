@@ -12,7 +12,10 @@
 //!   crate's ignored `generate_fixtures` test, i.e. the same generators the tests use) and print
 //!   what was made, reused or skipped.
 //! - `ico <out.ico> <in.png>…`: pack PNGs into a Windows `.ico` (used by `packaging/icons.sh`).
-//! - `ci`: fmt check, clippy -D warnings, tests, layers, assets, wasm.
+//! - `oracles`: tests find ffmpeg / ffprobe only through `filmcraft-testkit` (no hard-coded
+//!   `/usr/bin/ffmpeg` lists, no bare `Command::new("ffmpeg")`), so a missing oracle prints
+//!   `SKIPPED` and fails CI (`FILMCRAFT_REQUIRE_ORACLES=1`) instead of skipping silently.
+//! - `ci`: fmt check, clippy -D warnings, tests, layers, assets, oracles, wasm.
 //! - `smoke [--seconds N] [--audio auto|device|null|off] [--no-build]`: the headless playback +
 //!   H.264 export smoke test of the desktop app, checked with ffprobe (see `smoke.rs`).
 
@@ -447,9 +450,41 @@ fn fixtures(only: &[String]) -> Result<(), String> {
     if failed.is_empty() { Ok(()) } else { Err(format!("fixture generation failed in {}", failed.join(", "))) }
 }
 
+/// Hard-coded ffmpeg / ffprobe lookups outside `filmcraft-testkit`. They looked only in Unix
+/// directories, so on Windows their tests skipped silently and `FILMCRAFT_REQUIRE_ORACLES` never
+/// saw it (crates/codecs/src/tests.rs ran none of its oracle tests on Windows CI).
+fn oracles() -> Result<(), String> {
+    const FORBIDDEN: &[&str] = &[
+        "bin/ffmpeg\"",
+        "bin/ffprobe\"",
+        "Command::new(\"ffmpeg\")",
+        "Command::new(\"ffprobe\")",
+        "Command::new(\"ffmpeg.exe\")",
+        "Command::new(\"ffprobe.exe\")",
+    ];
+    let mut errors = Vec::new();
+    let mut n = 0;
+    for f in repo_files()?.iter().filter(|f| f.ends_with(".rs") && !f.starts_with("crates/testkit/") && !f.starts_with("xtask/")) {
+        let Ok(text) = std::fs::read_to_string(f) else { continue };
+        n += 1;
+        for (i, line) in text.lines().enumerate() {
+            if let Some(pat) = FORBIDDEN.iter().find(|p| line.contains(*p)) {
+                errors.push(format!("{f}:{}: `{pat}`: find the tool with filmcraft_testkit::ffmpeg_or_skip / ffprobe_or_skip / require_oracles!", i + 1));
+            }
+        }
+    }
+    if errors.is_empty() {
+        println!("oracles: ok ({n} Rust files)");
+        Ok(())
+    } else {
+        Err(format!("oracles: {} hard-coded ffmpeg / ffprobe lookup(s):\n  {}", errors.len(), errors.join("\n  ")))
+    }
+}
+
 fn ci() -> Result<(), String> {
     let cargo = env!("CARGO");
     run(Command::new(cargo).args(["fmt", "--check"]))?;
+    oracles()?;
     run(Command::new(cargo).args(["clippy", "--workspace", "--all-targets", "--release", "--", "-D", "warnings"]))?;
     run(Command::new(cargo).args(["test", "--workspace", "--release"]))?;
     layers()?;
@@ -484,6 +519,7 @@ fn main() -> ExitCode {
         "layers" => layers(),
         "wasm" => wasm(),
         "assets" => assets(),
+        "oracles" => oracles(),
         "fixtures" => fixtures(&std::env::args().skip(2).collect::<Vec<_>>()),
         "ci" => ci(),
         "smoke" => smoke::run(&std::env::args().skip(2).collect::<Vec<_>>()),
@@ -503,7 +539,7 @@ fn main() -> ExitCode {
             ico::run(&rest.iter().map(String::as_str).collect::<Vec<_>>())
         }
         _ => Err(
-            "usage: cargo xtask <layers|assets|wasm|web [--dev] [--serve PORT]|fixtures [crate…]|ico OUT IN…|version [set X.Y.Z]|parity [--check] [--commands] [--menus PATH]|ci|smoke [--seconds N] [--audio auto|device|null|off] [--no-build]|bench [args]|bench-playback [args]>"
+            "usage: cargo xtask <layers|assets|oracles|wasm|web [--dev] [--serve PORT]|fixtures [crate…]|ico OUT IN…|version [set X.Y.Z]|parity [--check] [--commands] [--menus PATH]|ci|smoke [--seconds N] [--audio auto|device|null|off] [--no-build]|bench [args]|bench-playback [args]>"
                 .into(),
         ),
     };

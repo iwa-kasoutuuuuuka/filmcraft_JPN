@@ -56,11 +56,19 @@ are never linked or shipped ([AGENTS.md](../AGENTS.md) §2).
   (`filmcraft_testkit::fixtures_dir`; independent of `CARGO_TARGET_DIR`, so agents with private
   target dirs share them; `FILMCRAFT_FIXTURES_DIR` overrides the root) and reused afterwards.
   Generators write to a per-process/thread temporary name (`testkit::temp_path`) and rename it into
-  place, so concurrent tests never see half-written files. Delete the directory to regenerate.
-  Never commit media.
-- Every crate's `tests/common/mod.rs` delegates discovery and fixture paths to testkit, except
-  `crates/codecs/src/tests.rs`, which still has its own lookup (the crate was being edited
-  concurrently; migrate it when convenient).
+  place (never replacing a published file), so concurrent tests never see half-written or
+  mismatched files. Delete the directory to regenerate. Never commit media.
+- The fixtures root records which ffmpeg made it (`target/fixtures/.oracle-version`, the first
+  line of `ffmpeg -version`). When the tests run another ffmpeg, the first oracle test of the run
+  discards the old fixtures and everything is made again with the new one. A fixture whose
+  generator arguments change must also change its name (the old file would be reused).
+- libx265 fixtures pin `frame-threads=1`: x265 otherwise picks frame threads from the core count,
+  and the same command makes different streams on a 4-core runner and a 32-thread desktop.
+- Every test finds ffmpeg / ffprobe through testkit; `cargo xtask oracles` (part of
+  `cargo xtask ci`) rejects hard-coded tool paths, which skipped silently on Windows.
+- CI pins its oracles: the Linux runner image (`ubuntu-26.04`, ffmpeg from its apt) and the
+  Windows choco ffmpeg version. Each job prints the ffmpeg / ffprobe it ran; move them up only with
+  every oracle test green on the new versions.
 - `cargo xtask fixtures [crate…]` pre-generates the whole fixture matrix up front (useful before a
   parallel test run or on a fresh machine). It runs each crate's ignored `generate_fixtures` test —
   the same generators the oracle tests call — for `h264`, `hevc`, `isobmff`, `matroska`, `dnx`,

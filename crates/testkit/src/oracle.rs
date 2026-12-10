@@ -101,10 +101,18 @@ pub fn find_tool(name: &str) -> Option<PathBuf> {
     }
 }
 
-/// Path of ffmpeg, if available (cached for the process).
+/// Path of ffmpeg, if available (cached for the process). The first call also checks that the
+/// shared fixtures were made by this ffmpeg ([`crate::fixtures::sync_with_oracle`]).
 pub fn ffmpeg() -> Option<PathBuf> {
     static F: OnceLock<Option<PathBuf>> = OnceLock::new();
-    F.get_or_init(|| find_tool("ffmpeg")).clone()
+    F.get_or_init(|| {
+        let found = find_tool("ffmpeg");
+        if let Some(p) = &found {
+            crate::fixtures::sync_with_oracle(p);
+        }
+        found
+    })
+    .clone()
 }
 
 /// Path of ffprobe, if available (cached for the process).
