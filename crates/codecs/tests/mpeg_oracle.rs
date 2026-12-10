@@ -91,7 +91,7 @@ fn spec(name: &str) -> Vec<String> {
                 "-c:v",
                 "libx265",
                 "-x265-params",
-                "log-level=error:bframes=2:keyint=12",
+                "log-level=error:bframes=2:keyint=12:frame-threads=1",
                 "-c:a",
                 "aac",
                 "-aac_pns",

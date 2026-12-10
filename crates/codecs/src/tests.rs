@@ -249,7 +249,7 @@ fn matroska_h264_aac() {
 
 #[test]
 fn matroska_hevc_flac() {
-    check_mkv("blue_hevc_flac.mkv", &["-c:v", "libx265", "-x265-params", "log-level=error", "-pix_fmt", "yuv420p"], &["-c:a", "flac"]);
+    check_mkv("blue_hevc_flac.mkv", &["-c:v", "libx265", "-x265-params", "log-level=error:frame-threads=1", "-pix_fmt", "yuv420p"], &["-c:a", "flac"]);
 }
 
 #[test]

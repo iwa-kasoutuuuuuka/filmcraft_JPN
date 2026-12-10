@@ -215,7 +215,7 @@ fn iphone_style_hdr_hevc_mov_exports() {
             "-c:v",
             "libx265",
             "-x265-params",
-            "log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc",
+            "log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc:frame-threads=1",
             "-pix_fmt",
             "yuv420p10le",
             "-tag:v",

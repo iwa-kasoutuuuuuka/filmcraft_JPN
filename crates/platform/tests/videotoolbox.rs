@@ -209,7 +209,7 @@ fn hevc_422_10bit_matches_ffmpeg_when_the_hardware_takes_it() {
         "-tag:v",
         "hvc1",
         "-x265-params",
-        "log-level=error:bframes=3:keyint=12:min-keyint=12:scenecut=0",
+        "log-level=error:bframes=3:keyint=12:min-keyint=12:scenecut=0:frame-threads=1",
         "-pix_fmt",
         "yuv422p10le",
     ];

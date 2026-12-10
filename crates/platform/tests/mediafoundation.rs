@@ -318,7 +318,7 @@ fn hevc_2160p_decodes_bit_exact_with_the_software_decoder() {
         "-tag:v",
         "hvc1",
         "-x265-params",
-        "log-level=error:bframes=3:keyint=12:min-keyint=12:scenecut=0",
+        "log-level=error:bframes=3:keyint=12:min-keyint=12:scenecut=0:frame-threads=1",
         "-pix_fmt",
         "yuv420p",
     ];
