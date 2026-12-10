@@ -41,7 +41,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # Linux pinned: its ffmpeg (the test oracle) comes from the image's apt, and
+        # `ubuntu-latest` moving from 24.04 (ffmpeg 6.1) to 26.04 (ffmpeg 8.0) changed oracle
+        # results without a commit. Move up deliberately, with every oracle test green on the new
+        # image. Windows gets its ffmpeg from a pinned choco package below.
+        os: [ubuntu-26.04, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - name: Linux build dependencies
@@ -59,6 +63,12 @@ jobs:
         # pinned: the oracles compare bit-for-bit, and 9.1.0's DNxHR HQX output decodes differently
         # (under investigation); move up only with every oracle test green on the new version
         run: choco install ffmpeg-full --version 9.0.2 -y --no-progress
+      # which oracle this run compared against (a changed result with no code change: look here)
+      - name: Oracle versions
+        shell: bash
+        run: |
+          ffmpeg -hide_banner -version | head -n 1
+          ffprobe -hide_banner -version | head -n 1
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -80,7 +90,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-26.04, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - name: Linux build dependencies
@@ -90,7 +100,12 @@ jobs:
           sudo apt-get install -y --no-install-recommends libasound2-dev ffmpeg
       - name: Windows fixture generator
         if: runner.os == 'Windows'
-        run: choco install ffmpeg -y --no-progress
+        run: choco install ffmpeg --version 9.0.2 -y --no-progress
+      - name: Oracle versions
+        shell: bash
+        run: |
+          ffmpeg -hide_banner -version | head -n 1
+          ffprobe -hide_banner -version | head -n 1
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
