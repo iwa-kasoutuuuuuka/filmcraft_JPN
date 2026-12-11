@@ -229,18 +229,16 @@ fn reference(ivf: &Path, pix_fmt: &str) -> Vec<u8> {
 
 fn encode(name: &str, w: u32, h: u32, frames: u32, extra: &[&str]) -> Option<Vec<Vec<u8>>> {
     let ff = common::ffmpeg()?;
-    let path = common::fixtures_dir().join(format!("{name}.ivf"));
-    if !path.exists() {
+    // several tests share a base stream (`syn_base_352`): make it once, never rewrite it in place
+    let path = filmcraft_testkit::fixtures::generate(&common::fixtures_dir().join(format!("{name}.ivf")), |tmp| {
         let mut c = std::process::Command::new(ff);
         c.args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i"]);
         c.arg(format!("testsrc2=size={w}x{h}:rate=25,noise=alls=8:allf=t+u"));
         c.args(["-frames:v", &frames.to_string(), "-c:v", "libvpx-vp9", "-b:v", "500k", "-frame-parallel", "0"]);
         c.args(extra);
-        c.args(["-f", "ivf"]).arg(&path);
-        if !common::run(&mut c) {
-            return None;
-        }
-    }
+        c.args(["-f", "ivf"]).arg(tmp);
+        common::run(&mut c)
+    })?;
     let d = std::fs::read(&path).unwrap();
     Some(common::ivf_frames(&d).into_iter().map(|f| f.to_vec()).collect())
 }

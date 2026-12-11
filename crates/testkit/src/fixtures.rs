@@ -4,8 +4,10 @@
 //! parallel agents with private target dirs share one generated set. `FILMCRAFT_FIXTURES_DIR`
 //! overrides the root. Media is never committed.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 /// The workspace root (the directory holding the top-level `Cargo.toml`).
 pub fn workspace_root() -> PathBuf {
@@ -122,10 +124,28 @@ pub fn publish(tmp: &Path, out: &Path) -> bool {
     linked || std::fs::metadata(out).is_ok_and(|m| m.len() > 0)
 }
 
+/// The lock that serialises [`generate`] calls for one output path within this process.
+fn path_lock(out: &Path) -> Arc<Mutex<()>> {
+    static LOCKS: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
+    let mut map = LOCKS.get_or_init(Default::default).lock().unwrap_or_else(PoisonError::into_inner);
+    map.entry(out.to_path_buf()).or_default().clone()
+}
+
 /// Return `out` if it already exists (non-empty); otherwise run `make(tmp)` on a [`temp_path`]
-/// and atomically rename the result into place. Concurrent generators race harmlessly.
-/// `None` when `make` reports failure (the temporary file is removed).
+/// and [`publish`] the result. `None` when `make` reports failure (the temporary file is removed).
+///
+/// Test threads of one process that want the same fixture are serialised: the first makes it and
+/// the others wait and then find it cached. Letting them all encode and publish at once is not
+/// harmless on Windows: a thread that opens a fixture (an ffmpeg reference decode) while another
+/// thread replaces or unlinks a name of that file gets "Permission denied" (VP9 conformance,
+/// `default_good` / `compare_detects_mismatch`). Separate processes (parallel agents sharing the
+/// fixtures root) still race, which [`publish`] keeps correct.
 pub fn generate(out: &Path, make: impl FnOnce(&Path) -> bool) -> Option<PathBuf> {
+    if std::fs::metadata(out).is_ok_and(|m| m.len() > 0) {
+        return Some(out.to_path_buf());
+    }
+    let lock = path_lock(out);
+    let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
     if std::fs::metadata(out).is_ok_and(|m| m.len() > 0) {
         return Some(out.to_path_buf());
     }
@@ -207,6 +227,36 @@ mod tests {
         // cached: the generator is not called again
         let p2 = generate(&out, |_| panic!("regenerated")).unwrap();
         assert_eq!(p, p2);
+    }
+
+    /// Regression: threads that wanted the same missing fixture all made and published it, and on
+    /// Windows a thread opening the published file while another replaced it got "Permission
+    /// denied" (VP9 conformance). Now one thread makes it and the others get the cached file.
+    #[test]
+    fn concurrent_generators_make_a_fixture_once() {
+        let dir = std::env::temp_dir().join(format!("filmcraft-testkit-once-{}", std::process::id()));
+        let out = dir.join("f.ivf");
+        let _ = std::fs::remove_dir_all(&dir);
+        let made = Arc::new(AtomicUsize::new(0));
+        let handles: Vec<_> = (0..8)
+            .map(|i| {
+                let (out, made) = (out.clone(), made.clone());
+                std::thread::spawn(move || {
+                    let p = generate(&out, |tmp| {
+                        made.fetch_add(1, Ordering::SeqCst);
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                        std::fs::write(tmp, format!("encode {i}")).is_ok()
+                    })
+                    .unwrap();
+                    std::fs::read(p).unwrap()
+                })
+            })
+            .collect();
+        let seen: Vec<Vec<u8>> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        assert_eq!(made.load(Ordering::SeqCst), 1, "the fixture is made once");
+        assert!(seen.windows(2).all(|w| w[0] == w[1]));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no temporary files are left");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Fixtures are kept while the ffmpeg stays the same, adopted when unstamped, and discarded

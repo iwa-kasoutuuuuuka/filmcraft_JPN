@@ -112,18 +112,19 @@ pub fn fixture_specs() -> Vec<(&'static str, Vec<&'static str>)> {
     ]
 }
 
+/// Make `out` with ffmpeg unless it exists. Through `generate` (one maker per fixture, never
+/// renamed over a published file): tests share fixtures, and replacing one while another test's
+/// ffmpeg opens it fails with "Permission denied" on Windows.
 fn run_ffmpeg(ff: &Path, args: &[&str], out: &Path) -> bool {
-    let tmp = filmcraft_testkit::temp_path(out);
-    let st = Command::new(ff).args(["-v", "error", "-y", "-nostdin"]).args(args).arg(&tmp).output();
-    match st {
-        Ok(o) if o.status.success() => std::fs::rename(&tmp, out).is_ok(),
+    filmcraft_testkit::fixtures::generate(out, |tmp| match Command::new(ff).args(["-v", "error", "-y", "-nostdin"]).args(args).arg(tmp).output() {
+        Ok(o) if o.status.success() => true,
         Ok(o) => {
             eprintln!("ffmpeg failed for {}: {}", out.display(), String::from_utf8_lossy(&o.stderr));
-            let _ = std::fs::remove_file(&tmp);
             false
         }
         Err(_) => false,
-    }
+    })
+    .is_some()
 }
 
 /// Path to a fixture, generating it with ffmpeg if needed. `None` if ffmpeg is missing or the
