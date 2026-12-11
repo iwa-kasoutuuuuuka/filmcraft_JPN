@@ -34,6 +34,7 @@
 </p>
 
 <p align="center">
+  <a href="docs/guide.html"><b>📘 使い方ガイド (HTML) / User guide</b></a> ·
   <a href="#概要と特長">概要と特長 / Overview</a> ·
   <a href="#セットアップと起動方法">セットアップと起動 / Setup</a> ·
   <a href="#実践チュートリアル">実践チュートリアル / Tutorial</a> ·
@@ -207,6 +208,12 @@ cargo build --release -p filmcraft-cli
 </details>
 
 ---
+
+> [!TIP]
+> **機能ごとの使い方は [使い方ガイド (docs/guide.html)](docs/guide.html) にまとめています。** 手元にクローンしたフォルダの `docs/guide.html` をブラウザで開いてください(検索欄付き)。
+> 試すための素材は `cargo xtask samples` で生成できます([docs/samples.md](docs/samples.md))。
+>
+> <sub>Per-feature instructions are in the [user guide](docs/guide.html) (Japanese). Open it from your clone in a web browser.</sub>
 
 ## <a id="実践チュートリアル"></a>🎬 実践チュートリアル：最初の動画を完成させるまで / Hands-on tutorial: finishing your first video
 

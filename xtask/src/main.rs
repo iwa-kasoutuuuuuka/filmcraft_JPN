@@ -21,6 +21,7 @@
 
 mod ico;
 mod parity;
+mod samples;
 mod smoke;
 mod version;
 
@@ -521,6 +522,7 @@ fn main() -> ExitCode {
         "assets" => assets(),
         "oracles" => oracles(),
         "fixtures" => fixtures(&std::env::args().skip(2).collect::<Vec<_>>()),
+        "samples" => samples::run_task(&std::env::args().skip(2).collect::<Vec<_>>()),
         "ci" => ci(),
         "smoke" => smoke::run(&std::env::args().skip(2).collect::<Vec<_>>()),
         "bench" => bench(),
@@ -539,7 +541,7 @@ fn main() -> ExitCode {
             ico::run(&rest.iter().map(String::as_str).collect::<Vec<_>>())
         }
         _ => Err(
-            "usage: cargo xtask <layers|assets|oracles|wasm|web [--dev] [--serve PORT]|fixtures [crate…]|ico OUT IN…|version [set X.Y.Z]|parity [--check] [--commands] [--menus PATH]|ci|smoke [--seconds N] [--audio auto|device|null|off] [--no-build]|bench [args]|bench-playback [args]>"
+            "usage: cargo xtask <layers|assets|oracles|wasm|web [--dev] [--serve PORT]|fixtures [crate…]|samples [--out DIR] [--only SETS] [--speech ENGINE] [--clean]|ico OUT IN…|version [set X.Y.Z]|parity [--check] [--commands] [--menus PATH]|ci|smoke [--seconds N] [--audio auto|device|null|off] [--no-build]|bench [args]|bench-playback [args]>"
                 .into(),
         ),
     };
