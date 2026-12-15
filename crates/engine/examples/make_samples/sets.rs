@@ -71,6 +71,8 @@ fn clip(ctx: &mut Ctx, rel: &str, scene: &str, size: (u32, u32), sound: &[f32]) 
     let seconds = sound.len() as f64 / 2.0 / f64::from(media::SR);
     let wav_path = ctx.write(&format!(".work/{}.wav", rel.replace(['/', '.'], "_")), &wav(sound))?;
     let mut s = session("clip", size.0, size.1)?;
+    // the demo footage is 1280x720: scaled to the frame, so a larger movie has no black borders
+    s.prefs.media.default_media_scaling = "scaleToFrameSize".into();
     let v = demo(&mut s, scene)?;
     place(&mut s, v, 0.0, Some(seconds), true, "A2")?;
     exec(&mut s, "timeline.setTrack", json!({"track": "A2", "muted": true}))?;
@@ -82,8 +84,10 @@ fn clip(ctx: &mut Ctx, rel: &str, scene: &str, size: (u32, u32), sound: &[f32]) 
 }
 
 /// A new project with `paths` imported and laid end to end on V1 / A1.
-fn laid_out(name: &str, paths: &[String], each: f64) -> Result<Session> {
-    let mut s = session(name, 1920, 1080)?;
+fn laid_out(name: &str, paths: &[String], each: f64, size: (u32, u32)) -> Result<Session> {
+    // the sequence is as large as the footage: placed clips are not scaled, so any other size
+    // shows black borders (smaller footage) or only a part of the picture (larger footage)
+    let mut s = session(name, size.0, size.1)?;
     for (i, p) in paths.iter().enumerate() {
         let item = import(&mut s, p)?;
         place(&mut s, item, i as f64 * each, None, true, "A1")?;
@@ -114,7 +118,7 @@ pub fn silence(ctx: &mut Ctx) -> Result<()> {
     let talk = [(0.0, 4.0), (5.5, 9.0), (10.5, 14.0), (15.5, 20.0), (21.5, 25.0), (26.5, 30.0)];
     let sound = stereo(30.0, |t| bursts(t, &talk, 330.0, 0.4));
     let c = clip(ctx, "footage/silence_talk.mp4", "Dunes", (1280, 720), &sound)?;
-    let mut s = laid_out("無音カット", &[c], 30.0)?;
+    let mut s = laid_out("無音カット", &[c], 30.0, (1280, 720))?;
     save(ctx, &mut s, "projects/02_silence.fcproj")?;
     let r = exec(&mut s, "sequence.removeSilence", json!({"action": "detect"}))?;
     check(r["found"] == 5, "5 silent stretches are found", &r["found"])
@@ -137,7 +141,7 @@ pub fn motion(ctx: &mut Ctx) -> Result<()> {
     place(&mut s, v, 0.0, None, true, "A2")?;
     let out = ctx.path("footage/moving_disc.mp4")?;
     export(&mut s, &out)?;
-    let mut s = laid_out("追従と縦型", &[out], 10.0)?;
+    let mut s = laid_out("追従と縦型", &[out], 10.0, (1280, 720))?;
     save(ctx, &mut s, "projects/03_motion.fcproj")
 }
 
@@ -149,7 +153,7 @@ pub fn scenes(ctx: &mut Ctx) -> Result<()> {
     }
     let out = ctx.path("footage/six_scenes.mp4")?;
     export(&mut s, &out)?;
-    let mut s = laid_out("シーン検出", &[out], 18.0)?;
+    let mut s = laid_out("シーン検出", &[out], 18.0, (1280, 720))?;
     save(ctx, &mut s, "projects/04_scenes.fcproj")?;
     let clip = s.active_sequence().and_then(|q| q.video_tracks.first()).and_then(|t| t.items.first()).map(|i| i.id.0);
     exec(&mut s, "clip.sceneEditDetection", json!({"clips": [clip], "wait": true}))?;
@@ -317,7 +321,7 @@ pub fn stills(ctx: &mut Ctx) -> Result<()> {
 pub fn proxy(ctx: &mut Ctx) -> Result<()> {
     let sound = stereo(5.0, pad);
     let c = clip(ctx, "footage/uhd_ocean.mp4", "OceanSunset", (3840, 2160), &sound)?;
-    let mut s = laid_out("プロキシ", &[c], 5.0)?;
+    let mut s = laid_out("プロキシ", &[c], 5.0, (3840, 2160))?;
     save(ctx, &mut s, "projects/10_proxy.fcproj")
 }
 
