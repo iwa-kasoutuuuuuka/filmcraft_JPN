@@ -141,6 +141,9 @@ pub(crate) fn saliency_centroid(img: &Image) -> (f32, f32) {
     (((sx / sw + 0.5) / w as f64) as f32, ((sy / sw + 0.5) / h as f64) as f32)
 }
 
+/// Saliency centroids by ([`FxEnv::clip_key`], clip frame). The key covers what the clip's source
+/// shows (a nested sequence's clips and effects, the media), so an edit inside a nested sequence or
+/// another project with the same item ids never reads centroids of pictures it no longer shows.
 type CentroidCache = Mutex<HashMap<(u64, i64), (f32, f32)>>;
 fn centroid_cache() -> &'static CentroidCache {
     static C: OnceLock<CentroidCache> = OnceLock::new();
@@ -185,6 +188,11 @@ pub fn auto_reframe(img: &mut Image, e: &EffectInstance, cx: &FxCtx) {
                     let c = cached.or_else(|| {
                         let f = env.source_frame(id as f64 / fps - cx.seconds, (160.0 / env.source_size().0.max(1) as f32).min(1.0))?;
                         let c = saliency_centroid(&f);
+                        // a cancelled job's frame may be unfinished (a nested sequence stops
+                        // compositing): use it for this discarded render, never remember it
+                        if filmcraft_media::cancel::cancelled() {
+                            return Some(c);
+                        }
                         if let Ok(mut m) = centroid_cache().lock() {
                             if m.len() > 100_000 {
                                 m.clear();

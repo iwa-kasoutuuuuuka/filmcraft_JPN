@@ -188,3 +188,124 @@ fn follow_keeps_an_off_centre_subject_in_the_frame() {
     assert!(fill > 0.62, "the centre crop has the disc off to the right: {fill}");
     assert!((follow - 0.5).abs() < (fill - 0.5).abs() - 0.05, "follow brings it towards the middle: {follow} vs {fill}");
 }
+
+#[test]
+fn follow_tracks_the_picture_after_the_original_changes() {
+    // Regression: Auto Reframe cached its subject positions by the nested clip's item id and
+    // timing only. After the original sequence changed (an edit in it, or another project with
+    // the same ids opened in the same app: the regenerated samples) the frames rendered before
+    // kept the old positions, and the vertical version showed the subject at the edge.
+    let rate = filmcraft_time::FrameRate::FPS_30;
+    // the original's picture enlarged to 150 % (still covering the frame) and moved 40 px left
+    let edit = |s: &mut Session, original: ItemId| {
+        let vertical = s.state.active_sequence;
+        s.state.active_sequence = Some(original);
+        let clip = s.active_sequence().unwrap().video_tracks[0].items[0].id;
+        s.execute("effects.setParam", json!({"clip": clip.0, "effect": "motion", "param": "scale", "value": 150.0})).unwrap();
+        s.execute("effects.setParam", json!({"clip": clip.0, "effect": "motion", "param": "position", "value": [120.0, 90.0]})).unwrap();
+        s.state.active_sequence = vertical;
+    };
+    let at = |s: &mut Session, frame: i64| {
+        s.set_playhead(rate.tick_of(frame));
+        cream_x(&s.render_program(1.0).unwrap())
+    };
+    // an edit in the original after the vertical version was looked at
+    let (mut s, original) = disc_session();
+    s.execute("sequence.makeVertical", json!({"mode": "follow"})).unwrap();
+    let before = at(&mut s, 45);
+    edit(&mut s, original);
+    let edited = at(&mut s, 45);
+    // the edited project opened afresh in the same process (same item ids)
+    let (mut t, _) = disc_session();
+    t.execute("sequence.makeVertical", json!({"mode": "follow"})).unwrap();
+    edit(&mut t, original);
+    let reopened = at(&mut t, 45);
+    eprintln!("disc at 1.5 s: before {before:.3}, after the edit {edited:.3}, reopened {reopened:.3} (0.5 = middle)");
+    for v in [before, edited, reopened] {
+        assert!((v - 0.5).abs() < 0.1, "follow keeps the disc in the middle: {before} / {edited} / {reopened}");
+    }
+}
+
+/// A cream disc (radius 0.16 of the height) crossing a blue-green gradient left to right in 3 s,
+/// 320×180 at 30 fps: the motion sample (`cargo xtask samples --only motion`) in small.
+struct CrossingDisc {
+    info: filmcraft_media::MediaInfo,
+}
+
+impl filmcraft_media::MediaSource for CrossingDisc {
+    fn info(&self) -> &filmcraft_media::MediaInfo {
+        &self.info
+    }
+    fn video_frame(&self, req: filmcraft_media::FrameRequest) -> filmcraft_media::Result<std::sync::Arc<filmcraft_frame::VideoFrame>> {
+        let (w, h) = (320usize, 180usize);
+        let k = filmcraft_time::FrameRate::FPS_30.frame_at(req.time).clamp(0, 89) as f64 / 89.0;
+        let (cx, cy, r) = (w as f64 * (0.15 + 0.7 * k), h as f64 * 0.5, h as f64 * 0.16);
+        let mut px = vec![0u8; w * h * 4];
+        for y in 0..h {
+            for x in 0..w {
+                let inside = (x as f64 + 0.5 - cx).powi(2) + (y as f64 + 0.5 - cy).powi(2) <= r * r;
+                let c = if inside { [250, 240, 220, 255] } else { [20, (40 + 80 * y / h) as u8, (70 + 100 * x / w) as u8, 255] };
+                px[(y * w + x) * 4..][..4].copy_from_slice(&c);
+            }
+        }
+        Ok(std::sync::Arc::new(filmcraft_frame::VideoFrame::rgba8(w as u32, h as u32, px)))
+    }
+    fn audio(&self, _start: i64, frames: usize, sample_rate: u32) -> filmcraft_media::Result<filmcraft_frame::AudioBuffer> {
+        Ok(filmcraft_frame::AudioBuffer::silence(sample_rate, 2, frames))
+    }
+}
+
+/// A 320×180 sequence holding one [`CrossingDisc`] clip, open; returns it with the sequence.
+fn disc_session() -> (Session, ItemId) {
+    use filmcraft_media::MediaSource;
+    let rate = filmcraft_time::FrameRate::FPS_30;
+    let g = filmcraft_media::generators::GeneratorSource::new(
+        filmcraft_media::Generator::ColorMatte { color: [0.0, 0.0, 0.0, 1.0] },
+        320,
+        180,
+        rate,
+        rate.tick_of(90),
+    );
+    let info = g.info().clone();
+    let mut p = filmcraft_project::Project::new("disc");
+    let item = p.add_item(
+        "disc",
+        filmcraft_project::Label::Iris,
+        filmcraft_project::ItemKind::Media(filmcraft_project::MediaClip {
+            media: filmcraft_project::MediaRef::Generator(g.generator.clone()),
+            info: info.clone(),
+            interpret: Default::default(),
+            mark_in: None,
+            mark_out: None,
+            markers: vec![],
+            offline: false,
+            proxy: None,
+            identity: None,
+        }),
+        None,
+    );
+    let seq = p.new_sequence("s", filmcraft_project::SequenceSettings { width: 320, height: 180, frame_rate: rate, ..Default::default() }, 1, 0, None);
+    let ti =
+        p.make_track_item(item, filmcraft_project::TrackKind::Video, Tick::ZERO, filmcraft_time::TimeRange::new(Tick::ZERO, rate.tick_of(90)), rate).unwrap();
+    p.sequence_mut(seq).unwrap().video_tracks[0].items.push(ti);
+    let mut s = Session { project: std::sync::Arc::new(p), ..Default::default() };
+    s.state.active_sequence = Some(seq);
+    s.media.insert(item, std::sync::Arc::new(CrossingDisc { info }));
+    (s, seq)
+}
+
+/// Horizontal position (0..1) of the cream disc in a render.
+fn cream_x(img: &filmcraft_render::Image) -> f32 {
+    let (mut sx, mut n) = (0f32, 0f32);
+    for y in 0..img.h {
+        for x in 0..img.w {
+            let p = img.get(x, y);
+            if p[0] > 0.5 && p[1] > 0.5 {
+                sx += x as f32;
+                n += 1.0;
+            }
+        }
+    }
+    assert!(n > 20.0, "the disc is in the picture ({n} cream samples)");
+    sx / n / img.w as f32
+}

@@ -168,6 +168,10 @@ impl FxEnv for ItemEnv<'_> {
             self.item.source_in.0 as u64,
             self.item.speed.to_bits(),
             self.item.reverse as u64,
+            self.item.frame_hold.map_or(u64::MAX, |t| t.0 as u64),
+            // what the source shows: item ids alone repeat across projects and stay the same
+            // while a nested sequence is edited
+            crate::preview::source_fingerprint(self.project, self.item.item),
         ] {
             h = (h ^ v).wrapping_mul(0x0100_0000_01b3);
         }
