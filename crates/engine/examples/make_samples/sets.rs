@@ -287,6 +287,10 @@ pub fn graphics(ctx: &mut Ctx) -> Result<()> {
     }
     for (at, line) in [(1.0, "テロップのサンプル"), (11.0, "東京《とうきょう》の漢字《かんじ》にルビ")] {
         exec(&mut s, "graphics.newText", json!({"text": line, "newClip": true, "time": ticks(at), "seconds": 6.0}))?;
+        // Ruby is opt-in per text; without it the 《》 markup would be drawn as typed.
+        if line.contains('《') {
+            exec(&mut s, "graphics.ruby", json!({"enabled": true}))?;
+        }
     }
     for (at, name) in [(0.0, "はじめに"), (15.0, "テロップ"), (30.0, "チャート"), (45.0, "まとめ")] {
         exec(&mut s, "markers.addChapter", json!({"time": ticks(at), "name": name}))?;
