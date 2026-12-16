@@ -81,6 +81,26 @@ pub const FIXTURES: &[Fixture] = &[
     fx!("vt_main10", "mandelbrot", 640, 360, 20, NOISE, 10, ["-c:v", "hevc_videotoolbox", "-profile:v", "main10", "-b:v", "2M"]),
 ];
 
+/// `args` with libx265's frame threading pinned (`frame-threads=1`): by default x265 picks the
+/// number of frame threads from the core count, and more frame threads clamp motion search, so the
+/// same command made different streams on a 4-core CI runner and a 32-thread desktop. Platform
+/// encoders (`-c:v` other than libx265) are left alone.
+pub fn x265_deterministic(args: &[&str]) -> Vec<String> {
+    let mut out: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    let codec = args.iter().position(|a| *a == "-c:v").and_then(|i| args.get(i + 1));
+    if codec.is_some_and(|c| *c != "libx265") {
+        return out;
+    }
+    match out.iter().position(|a| a == "-x265-params") {
+        Some(i) => match out.get_mut(i + 1) {
+            Some(p) => p.push_str(":frame-threads=1"),
+            None => out.push("frame-threads=1".into()),
+        },
+        None => out.extend(["-x265-params".to_string(), "frame-threads=1".to_string()]),
+    }
+    out
+}
+
 pub fn fixture(name: &str) -> &'static Fixture {
     FIXTURES.iter().find(|f| f.name == name).unwrap_or_else(|| panic!("unknown fixture {name}"))
 }
@@ -133,7 +153,7 @@ pub fn ensure(f: &Fixture) -> Option<(PathBuf, PathBuf)> {
             c.args(["-c:v", "libx265"]);
         }
         c.args(["-pix_fmt", pix_fmt(f.bit_depth)]);
-        c.args(f.args);
+        c.args(x265_deterministic(f.args));
         c.args(["-f", "hevc"]).arg(&tmp);
         if !run(&mut c) {
             // Platform encoders (VideoToolbox) are optional; libx265 fixtures must generate.

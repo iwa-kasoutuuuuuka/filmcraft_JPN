@@ -1,0 +1,19 @@
+[package]
+name = "filmcraft-restore"
+description = "Restoration of analogue-video captures: deinterlacing, field-order detection, a deterministic VHS degradation model and image-quality metrics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+filmcraft-frame = { workspace = true }
+rayon = { workspace = true }
+
+[dev-dependencies]
+# the vhs_capture example renders FilmCraft's demo scenes (tests and examples only: no layering edge)
+filmcraft-media = { workspace = true }
+filmcraft-time = { workspace = true }

@@ -919,7 +919,12 @@ impl FxEnv for ClipEnv {
         Some(self.render(((self.now + dt) * self.fps).round() / self.fps, 1.0))
     }
     fn source_frame(&self, dt: f64, scale: f32) -> Option<Image> {
-        Some(self.render(((self.now + dt) * self.fps).round() / self.fps, scale))
+        let img = self.render(((self.now + dt) * self.fps).round() / self.fps, scale);
+        // a cancelled job stops compositing a nested sequence: an empty picture of the right size
+        if filmcraft_media::cancel::cancelled() {
+            return Some(Image::new(img.w, img.h));
+        }
+        Some(img)
     }
     fn track(&self, _: usize) -> Option<Image> {
         None
@@ -1216,6 +1221,30 @@ fn auto_reframe_follows_the_subject() {
     let mut img = raw.clone();
     crate::effects::apply(&mut img, &inst("auto_reframe"), &FxCtx { seconds: 0.5, env: Some(&env), ..cx() });
     assert_eq!(img.px, raw.px);
+}
+
+#[test]
+fn auto_reframe_does_not_remember_a_cancelled_frame() {
+    // Regression: a frame job cancelled while Auto Reframe analysed (playback moved on) left the
+    // centroids of its unfinished, empty pictures in the cache, and every later render of those
+    // frames framed the middle instead of the subject.
+    fn subject(x: f64, y: f64, _t: f64) -> [f32; 3] {
+        let d = ((x - 150.0).powi(2) + (y - 45.0).powi(2)).sqrt();
+        if d < 20.0 { texture(x, y) } else { [0.2, 0.2, 0.2] }
+    }
+    let reframed = |key: u64, cancel: bool| {
+        let env = ClipEnv { w: 160, h: 90, fps: 24.0, secs: 1.0, now: 0.5, key, seq: (90, 160), pic: subject };
+        let mut img = env.render(0.5, 1.0);
+        let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(cancel));
+        filmcraft_media::cancel::with_cancel(&flag, || {
+            crate::effects::apply(&mut img, &inst("auto_reframe"), &FxCtx { seconds: 0.5, env: Some(&env), ..cx() });
+        });
+        img
+    };
+    let fresh = reframed(0xC0F_FE01, false);
+    let _discarded = reframed(0xC0F_FE02, true);
+    let after = reframed(0xC0F_FE02, false);
+    assert_eq!(after.px, fresh.px, "the render after a cancelled one frames the subject as a fresh one does");
 }
 
 // ------------------------------------------------------------------ through the compositor

@@ -25,7 +25,7 @@ Design principles:
  L4  engine
  L3  render · gpu · export · golden (test-only)
  L2  edit · codecs · interchange · captions · speech
- L1  frame · media · project · audio-dsp · text
+ L1  frame · media · project · audio-dsp · text · restore
  L0  foundation: time · geom · color · bitstream · testkit (dev-dependency only)
      codecs/containers: isobmff · matroska · mxf · cfb · mpegts · ogg · riff · h264 · h264enc · av1enc · hevc · vp9 · av1 · mpeg2v · prores · dnx · aac · ac3 · opus · flac
 ```
@@ -62,6 +62,7 @@ and `filmcraft-cli`.
 | `project` | L1 | document model, effect definitions, keyframes |
 | `audio-dsp` | L1 | loudness metering (BS.1770 / R128), audio effects, channel layouts (BS.775 up/downmix, 5.1 panner), music remix analysis; the audio plug-in hosting interface and catalogue (`plugin`; hosts live in `platform`); no dependencies |
 | `text` | L1 | text engine: font database (bundled OFL fonts + system fonts), shaping (harfrust), bidi, line breaking, paragraph layout, glyph/path rasteriser, strokes ([crates/text/README.md](../crates/text/README.md)) |
+| `restore` | L1 | analogue-capture restoration on Y'CbCr planes: motion-adaptive edge-directed deinterlacing (bob), Flicker Removal, field-order detection, a deterministic VHS damage model and PSNR / SSIM for tests ([README](../crates/restore/README.md), [plan](knowhow/vhs-restoration.md)) |
 | `edit` | L2 | pure edit algebra (insert, overwrite, razor, ripple, roll, slip, slide, rate stretch…; text-based editing: `edit::transcript`) |
 | `speech` | L2 | speech-to-text: `Transcriber` trait, Whisper model catalogue + verified downloader (feature `download`), pure-Rust Whisper inference on candle with word timestamps (feature `whisper`), speaker labelling ([transcripts.md](transcripts.md)) |
 | `codecs` | L2 | container + codec hub: MP4/MOV, MKV, MXF, Ogg, AVI and MPEG TS / PS / video elementary stream sources, GOP-aware seeking, decoder registry, audio decoding |

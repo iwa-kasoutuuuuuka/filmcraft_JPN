@@ -14,11 +14,25 @@ pub use crate::Availability;
 /// Register this system's audio plug-in hosts (VST3 on Windows) with the plug-in catalogue. Call
 /// once at startup; repeated calls are harmless. Nothing is loaded until a scan
 /// (`audioPlugins.scan`, or a project that uses a plug-in).
+///
+/// Scans run each plug-in in a helper process: this executable started with
+/// [`crate::plugin_scan::SCAN_HELPER_ARG`], so the executable's `main` must answer
+/// [`crate::plugin_scan_helper`] first. Results and blocked plug-ins are cached
+/// ([`crate::plugin_scan::default_cache_file`]).
 pub fn register_audio_plugins() -> Availability {
     #[cfg(windows)]
     {
         static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| filmcraft_audio_dsp::plugin::register_host(std::sync::Arc::new(crate::vst3host::Vst3Host::standard())));
+        ONCE.call_once(|| {
+            let mut host = crate::vst3host::Vst3Host::standard();
+            if let Some(h) = crate::plugin_scan::ScanHelper::current_exe() {
+                host = host.with_scan_helper(h);
+            }
+            if let Some(c) = crate::plugin_scan::default_cache_file() {
+                host = host.with_scan_cache(c);
+            }
+            filmcraft_audio_dsp::plugin::register_host(std::sync::Arc::new(host))
+        });
         Availability::Available("VST3")
     }
     #[cfg(not(windows))]

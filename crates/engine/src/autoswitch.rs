@@ -28,6 +28,14 @@
 //! when it finishes the cuts are applied from [`poll`]. If the clip was edited meanwhile (moved,
 //! trimmed, deleted), nothing is applied and a message says why. `wait: true` runs it in place and
 //! answers with the cuts (scripts, tests); `action: "detect"` does too and changes nothing.
+//!
+//! `by: "speaker"` is for cameras that share one microphone: instead of each camera's audio, the
+//! transcript's speakers decide ([`crate::multicam_speech`]). The first speaker to talk is camera 1,
+//! the second camera 2 and so on (`speakers: {"name": camera}` overrides, cameras numbered in shown
+//! order); a camera needs no audio of its own. The same calm-cut rules apply: no shot shorter than
+//! `minShotSeconds`, a new speaker takes over after 0.4 s, and the `wideCamera` (when given) shows
+//! when both talk or nobody does. The cameras' media need a transcript (`transcript.generate` or
+//! `transcript.set`).
 
 use filmcraft_edit as edit;
 use filmcraft_edit::multicam::Cut;
@@ -59,7 +67,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
         label: "Auto Switch by Speaker…",
         menu: &["Clip", "Multi-Camera"],
         shortcut: None,
-        params: r#"{"clip":id?,"time":ticks?,"minShotSeconds":0..600=2,"marginDb":0..40=6,"silenceDb":-96..0=-45,"wideCamera":0..16 (0 = none)?,"bothDb":0..20=3,"videoOnly":bool?,"action":"apply|detect"="apply","wait":bool=false}"#,
+        params: r#"{"clip":id?,"time":ticks?,"minShotSeconds":0..600=2,"marginDb":0..40=6,"silenceDb":-96..0=-45,"wideCamera":0..16 (0 = none)?,"bothDb":0..20=3,"videoOnly":bool?,"by":"audio|speaker"="audio","speakers":{"name":camera}?,"action":"apply|detect"="apply","wait":bool=false}"#,
         enabled: has_multicam_clip,
         run: auto_switch,
         journal: true,
@@ -272,12 +280,18 @@ struct Analysis {
     start: Tick,
     end: Tick,
     rate: FrameRate,
+    /// Levels worked out beforehand (`by: "speaker"`): `levels[k]` belongs to `voiced[k]`.
+    levels: Option<Vec<Vec<f32>>>,
 }
 
 impl Analysis {
     /// The cuts, or None when `progress` asks to stop. Reports progress in windows (all cameras).
     fn run(&self, progress: &filmcraft_export::Progress) -> Option<Vec<Cut>> {
         let n = self.voiced.len();
+        if let Some(levels) = &self.levels {
+            let angles: Vec<u32> = self.voiced.iter().map(|(a, _)| *a).collect();
+            return Some(frame_cuts(&speaker_cuts(levels, &angles, self.wide, self.opening, &self.rules), self.start, self.end, self.rate));
+        }
         let mut levels = Vec::with_capacity(n);
         for (k, (_, audio)) in self.voiced.iter().enumerate() {
             let base = (k * self.windows) as u64;
@@ -430,15 +444,28 @@ fn auto_switch(s: &mut Session, p: &Value) -> Result<Value> {
             Some(a.ok_or_else(|| bad(CMD, format!("no camera {n} (cameras 1–{} are shown)", shown.len())))? as u32)
         }
     };
+    let by_speaker = match str_p(p, "by").unwrap_or("audio") {
+        "audio" => false,
+        "speaker" => true,
+        o => return Err(bad(CMD, format!("unknown `by` `{o}` (audio or speaker)"))),
+    };
     // cameras with audio of their own take part, except the wide shot (its microphone hears
-    // everybody); cameras without audio can still be the wide shot
+    // everybody); cameras without audio can still be the wide shot. By speaker, every camera
+    // but the wide shot takes part.
     let voiced: Vec<(u32, Vec<TrackId>)> = shown
         .iter()
         .filter(|a| wide != Some(**a as u32))
-        .filter_map(|a| cams.cameras.get(*a).filter(|c| !c.audio_tracks.is_empty()).map(|c| (*a as u32, c.audio_tracks.clone())))
+        .filter_map(|a| cams.cameras.get(*a).filter(|c| by_speaker || !c.audio_tracks.is_empty()).map(|c| (*a as u32, c.audio_tracks.clone())))
         .collect();
     if voiced.len() < 2 {
-        return Err(bad(CMD, "needs at least two shown cameras (besides the wide shot) with audio of their own"));
+        return Err(bad(
+            CMD,
+            if by_speaker {
+                "needs at least two shown cameras besides the wide shot"
+            } else {
+                "needs at least two shown cameras (besides the wide shot) with audio of their own"
+            },
+        ));
     }
     let windows = usize::try_from(length.to_units_floor(WINDOWS_PER_SECOND)).unwrap_or(0).max(1);
     let rules = SwitchRules {
@@ -455,6 +482,22 @@ fn auto_switch(s: &mut Session, p: &Value) -> Result<Value> {
         let partners: Vec<_> = run.iter().flat_map(|i| crate::multicam::audio_partners(q, i)).collect();
         tracks.extend(q.audio_tracks.iter().filter(|t| t.items.iter().any(|i| partners.contains(&i.id))).map(|t| t.id));
     }
+    // by speaker: who talks in each window, from the transcript
+    let levels = if by_speaker {
+        let words = crate::multicam_speech::spoken_words(&s.project, source);
+        if words.is_empty() {
+            return Err(bad(CMD, "`by: speaker` needs a transcript of the cameras (transcript.generate, or transcript.set on a camera's media)"));
+        }
+        let angles: Vec<u32> = voiced.iter().map(|(a, _)| *a).collect();
+        let shown_angles: Vec<u32> = shown.iter().map(|a| *a as u32).collect();
+        let map = crate::multicam_speech::assign_cameras(&crate::multicam_speech::speakers_in_order(&words), &angles, &shown_angles, p.get("speakers"))?;
+        Some(crate::multicam_speech::speaker_levels(&words, &map, &angles, first.source_in, windows))
+    } else {
+        if !matches!(p.get("speakers"), None | Some(Value::Null)) {
+            return Err(bad(CMD, "`speakers` only goes with `by: speaker`"));
+        }
+        None
+    };
     let target = Target { seq: seq_id, track, tracks, source, start, end, source_in: first.source_in };
     let analysis = Analysis {
         project: s.project.clone(),
@@ -469,6 +512,7 @@ fn auto_switch(s: &mut Session, p: &Value) -> Result<Value> {
         start,
         end,
         rate,
+        levels,
     };
     let cameras = analysis.voiced.len();
     let listed = |cuts: &[Cut]| -> Vec<Value> {

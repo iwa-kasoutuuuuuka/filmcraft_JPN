@@ -22,6 +22,7 @@ use filmcraft_time::FrameRate;
 use rayon::prelude::*;
 
 use crate::audio_out::AudioOut;
+use crate::mkv_out::{MkvMux, MkvSetup};
 use crate::mxf_out::{MxfMux, MxfSetup};
 use crate::pipeline::Pipeline;
 use crate::settings::{AudioCodec, BitrateMode, Multiplexer};
@@ -82,6 +83,8 @@ pub struct Exporter {
     mux: Option<Mp4Writer<Out>>,
     /// MXF exports write through this instead of `mux`.
     mxf: Option<MxfMux>,
+    /// WebM / Matroska exports (AV1) write through this instead of `mux`.
+    mkv: Option<MkvMux>,
     seq: ItemId,
     project: Arc<Project>,
     vt: usize,
@@ -127,9 +130,11 @@ impl Exporter {
         }
         settings.validate()?;
         let q = project.sequence(seq).ok_or(ExportError::NoSequence)?;
-        // HDR sequences export HDR (H.264 / ProRes / DNxHR) unless SDR is asked for
+        // HDR sequences export HDR (H.264 / HEVC / AV1 / ProRes / DNxHR) unless SDR is asked for
         let pipe = q.settings.color;
-        let hdr_out = pipe.working.is_hdr() && !settings.sdr && matches!(settings.video_format(), Format::H264 | Format::Hevc | Format::ProRes | Format::DnxHr);
+        let hdr_out = pipe.working.is_hdr()
+            && !settings.sdr
+            && matches!(settings.video_format(), Format::H264 | Format::Hevc | Format::Av1 | Format::ProRes | Format::DnxHr);
         let mut settings = settings.clone();
         settings.signal = match (hdr_out, pipe.working) {
             (true, filmcraft_color::WorkingSpace::Rec2100Pq) => ColorSignal::PQ,
@@ -153,9 +158,9 @@ impl Exporter {
             progress.set_status(format!("Exporting {} frames ({})", nframes, settings.format.label()));
         }
         let venc = make_venc(&settings, pipe.w, pipe.h, pipe.rate)?;
-        // AV1 goes in MP4 only
+        // AV1 in MP4 (or WebM / Matroska: `mkv`)
         let brand =
-            if settings.format == Format::Av1 || (settings.format.is_delivery() && settings.multiplexer == Multiplexer::Mp4) { Brand::Mp4 } else { Brand::Mov };
+            if settings.format == Format::Av1 || (settings.format.is_delivery() && settings.container() == Multiplexer::Mp4) { Brand::Mp4 } else { Brand::Mov };
         let audio = if settings.has_audio() { Some(AudioOut::new(project.clone(), seq, &settings, range)?) } else { None };
         let aenc: Option<Box<dyn AudioEncoder>> = match (&audio, settings.audio_codec()) {
             (Some(a), AudioCodec::Aac) => {
@@ -184,6 +189,7 @@ impl Exporter {
             ahead: None,
             mux: None,
             mxf: None,
+            mkv: None,
             seq,
             project: project.clone(),
             vt: 0,
@@ -213,6 +219,17 @@ impl Exporter {
                 Some(buf) => m.write_audio(&buf),
                 None => Ok(()),
             };
+        }
+        if let Some(m) = self.mkv.as_mut() {
+            let (Some(a), Some(buf)) = (self.aenc.as_mut(), planar) else { return Ok(()) };
+            if !m.has_audio() || buf.first().is_none_or(Vec::is_empty) {
+                return Ok(());
+            }
+            let fs = a.frame_size();
+            for au in a.encode(&buf)? {
+                m.write_audio(&au, fs)?;
+            }
+            return Ok(());
         }
         let (Some(at), Some(buf)) = (self.at, planar) else { return Ok(()) };
         let n = buf.first().map_or(0, Vec::len);
@@ -251,12 +268,21 @@ impl Exporter {
         if let Some(m) = self.mxf.as_mut() {
             return m.write_video(packets);
         }
+        if let Some(m) = self.mkv.as_mut() {
+            let venc = &self.venc;
+            return m.write_video(packets, || venc.sample_entry());
+        }
         let mux = self.mux.as_mut().ok_or_else(mux_missing)?;
         for p in packets {
             mux.write_sample(self.vt, WriteSample { data: &p.data, duration: p.duration, composition_offset: p.composition_offset, is_sync: p.key })
                 .map_err(|e| ExportError::Io(e.to_string()))?;
         }
         Ok(())
+    }
+
+    /// A muxer (MP4 / MOV, MXF or Matroska) has been created.
+    fn muxing(&self) -> bool {
+        self.mux.is_some() || self.mxf.is_some() || self.mkv.is_some()
     }
 
     /// Create the muxer and its tracks (after the first batch was encoded).
@@ -276,6 +302,16 @@ impl Exporter {
                 audio: self.audio.as_ref().map(|a| (a.sr, a.channels)),
                 timecode: (start, q.settings.drop_frame),
             })?);
+            return Ok(());
+        }
+        if self.settings.format == Format::Av1 && self.settings.container().is_matroska() {
+            let audio = match (&self.audio, &self.aenc) {
+                (Some(a), Some(enc)) => Some((enc.sample_entry(), a.sr, enc.priming())),
+                _ => None,
+            };
+            let title = Some(self.settings.metadata.title.clone()).filter(|t| !t.trim().is_empty());
+            self.mkv =
+                Some(MkvMux::new(MkvSetup { settings: self.settings.clone(), title, width: self.pipe.w, height: self.pipe.h, rate: self.pipe.rate, audio })?);
             return Ok(());
         }
         let file = Out::create(&self.settings)?;
@@ -361,7 +397,7 @@ impl Exporter {
                 return Ok(Step::Progress);
             }
             let mixed = match self.audio.as_ref().map(|a| a.sr) {
-                Some(sr) if (self.mux.is_none() && self.mxf.is_none()) || self.at.is_some() || self.mxf.is_some() => {
+                Some(sr) if !self.muxing() || self.at.is_some() || self.mxf.is_some() || self.mkv.is_some() => {
                     let until = self.sample_at_frame(end, sr);
                     self.audio.as_mut().and_then(|a| a.pull(until, sources))
                 }
@@ -394,12 +430,18 @@ impl Exporter {
         if filmcraft_media::pending::take() {
             return Ok(Step::Pending);
         }
-        if self.mux.is_none() && self.mxf.is_none() {
+        if !self.muxing() {
             self.open_mux()?;
         }
         let tail = self.venc.flush()?;
         self.write_video(tail)?;
         self.write_audio(mixed)?;
+        if let (Some(m), Some(a)) = (self.mkv.as_mut(), self.aenc.as_mut()) {
+            let fs = a.frame_size();
+            for au in a.flush()? {
+                m.write_audio(&au, fs)?;
+            }
+        }
         if let (Some(at), Some(a)) = (self.at, self.aenc.as_mut()) {
             let fs = a.frame_size();
             let mux = self.mux.as_mut().ok_or_else(mux_missing)?;
@@ -408,9 +450,10 @@ impl Exporter {
                     .map_err(|e| ExportError::Io(e.to_string()))?;
             }
         }
-        let (bytes, extra_files) = match self.mxf.take() {
-            Some(m) => m.finish(&self.settings)?,
-            None => {
+        let (bytes, extra_files) = match (self.mxf.take(), self.mkv.take()) {
+            (Some(m), _) => m.finish(&self.settings)?,
+            (None, Some(m)) => (m.finish(self.venc.sample_entry())?, Vec::new()),
+            (None, None) => {
                 let mut mux = self.mux.take().ok_or_else(mux_missing)?;
                 // the codec configuration may only be complete now (AV1: the sequence header
                 // arrives with the first packet, after rav1e's look-ahead)
@@ -440,7 +483,7 @@ impl Exporter {
     /// written (not in the analysis pass of a two-pass encode).
     fn commit(&mut self, b: Batch, packets: Result<Vec<EncodedPacket>>, progress: &Progress) -> Result<()> {
         let packets = match packets {
-            Err(e) if self.venc.is_hardware() && b.f == self.f0 && self.mux.is_none() && self.mxf.is_none() => {
+            Err(e) if self.venc.is_hardware() && b.f == self.f0 && !self.muxing() => {
                 // (no encoder of our own for the format, as HEVC: the hardware error stands)
                 let Ok(ours) = make_software_venc(&self.settings, self.pipe.w, self.pipe.h, self.pipe.rate) else { return Err(e) };
                 log::warn!("hardware encoder failed ({e}); exporting with FilmCraft's encoder");
@@ -451,7 +494,7 @@ impl Exporter {
             r => r?,
         };
         if !self.first_pass {
-            if self.mux.is_none() && self.mxf.is_none() {
+            if !self.muxing() {
                 self.open_mux()?;
             }
             self.write_video(packets)?;

@@ -7,7 +7,7 @@ use std::io::{Seek, SeekFrom, Write};
 use crate::ebml::{write_id, write_size, write_unknown_size};
 use crate::error::{Error, Result};
 use crate::ids::*;
-use crate::track::TrackKind;
+use crate::track::{Colour, TrackKind};
 
 /// Lacing used for audio tracks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +30,10 @@ pub struct TrackSpec {
     pub name: Option<String>,
     /// Pixel width/height for video tracks.
     pub video_size: Option<(u32, u32)>,
+    /// `DisplayWidth` / `DisplayHeight` in pixels (non-square pixels), video tracks.
+    pub display_size: Option<(u32, u32)>,
+    /// `Colour` element of video tracks (H.273 code points, HDR metadata).
+    pub colour: Option<Colour>,
     /// (sampling frequency, channels, bit depth) for audio tracks.
     pub audio: Option<(f64, u64, Option<u64>)>,
     pub codec_delay_ns: u64,
@@ -46,6 +50,8 @@ impl TrackSpec {
             language: None,
             name: None,
             video_size: None,
+            display_size: None,
+            colour: None,
             audio: None,
             codec_delay_ns: 0,
             seek_pre_roll_ns: 0,
@@ -108,6 +114,50 @@ fn void(out: &mut Vec<u8>, total: usize) {
     write_id(out, VOID);
     write_size(out, (total - 1 - sl) as u64, sl);
     out.resize(out.len() + total - 1 - sl, 0);
+}
+
+/// The body of a `Colour` element (unset fields are left out).
+fn colour_bytes(c: &Colour) -> Vec<u8> {
+    let mut o = Vec::new();
+    for (id, v) in [
+        (MATRIX_COEFFICIENTS, c.matrix_coefficients),
+        (BITS_PER_CHANNEL, c.bits_per_channel),
+        (CHROMA_SUBSAMPLING_HORZ, c.chroma_subsampling_horz),
+        (CHROMA_SUBSAMPLING_VERT, c.chroma_subsampling_vert),
+        (CB_SUBSAMPLING_HORZ, c.cb_subsampling_horz),
+        (CB_SUBSAMPLING_VERT, c.cb_subsampling_vert),
+        (CHROMA_SITING_HORZ, c.chroma_siting_horz),
+        (CHROMA_SITING_VERT, c.chroma_siting_vert),
+        (RANGE, c.range),
+        (TRANSFER_CHARACTERISTICS, c.transfer_characteristics),
+        (PRIMARIES, c.primaries),
+        (MAX_CLL, c.max_cll),
+        (MAX_FALL, c.max_fall),
+    ] {
+        if let Some(v) = v {
+            el_uint(&mut o, id, v);
+        }
+    }
+    if let Some(m) = &c.mastering {
+        let mut b = Vec::new();
+        let [(rx, ry), (gx, gy), (bx, by)] = m.primaries;
+        for (id, v) in [
+            (PRIMARY_R_X, rx),
+            (PRIMARY_R_Y, ry),
+            (PRIMARY_G_X, gx),
+            (PRIMARY_G_Y, gy),
+            (PRIMARY_B_X, bx),
+            (PRIMARY_B_Y, by),
+            (WHITE_POINT_X, m.white_point.0),
+            (WHITE_POINT_Y, m.white_point.1),
+            (LUMINANCE_MAX, m.luminance_max),
+            (LUMINANCE_MIN, m.luminance_min),
+        ] {
+            el_float(&mut b, id, v);
+        }
+        el(&mut o, MASTERING_METADATA, &b);
+    }
+    o
 }
 
 #[derive(Clone, Debug)]
@@ -220,6 +270,13 @@ impl<W: Write + Seek> MkvWriter<W> {
                 let mut v = Vec::new();
                 el_uint(&mut v, PIXEL_WIDTH, pw as u64);
                 el_uint(&mut v, PIXEL_HEIGHT, ph as u64);
+                if let Some((dw, dh)) = t.display_size {
+                    el_uint(&mut v, DISPLAY_WIDTH, dw as u64);
+                    el_uint(&mut v, DISPLAY_HEIGHT, dh as u64);
+                }
+                if let Some(c) = &t.colour {
+                    el(&mut v, COLOUR, &colour_bytes(c));
+                }
                 el(&mut e, VIDEO, &v);
             }
             if let Some((rate, ch, bits)) = t.audio {
@@ -518,6 +575,39 @@ mod tests {
         assert_eq!(sp.pts, 1230);
         let p = d.next_packet().unwrap().unwrap();
         assert_eq!((p.track, p.pts), (1, 1230));
+    }
+
+    /// `Colour` (with mastering metadata) and the display size are written and read back.
+    #[test]
+    fn colour_and_display_size_roundtrip() {
+        let colour = Colour {
+            matrix_coefficients: Some(9),
+            bits_per_channel: Some(10),
+            range: Some(1),
+            transfer_characteristics: Some(16),
+            primaries: Some(9),
+            max_cll: Some(1000),
+            max_fall: Some(400),
+            mastering: Some(crate::MasteringMetadata {
+                primaries: [(0.708, 0.292), (0.17, 0.797), (0.131, 0.046)],
+                white_point: (0.3127, 0.329),
+                luminance_max: 1000.0,
+                luminance_min: 0.0001,
+            }),
+            ..Default::default()
+        };
+        let mut v = TrackSpec::new(TrackKind::Video, "V_AV1");
+        v.video_size = Some((64, 32));
+        v.display_size = Some((96, 32));
+        v.colour = Some(colour.clone());
+        let mut m = MkvWriter::new(Cursor::new(Vec::new()), vec![v], MuxOptions { doc_type: "webm".into(), ..Default::default() }).unwrap();
+        m.write_frame(0, 0, true, &[1, 2, 3], None).unwrap();
+        let bytes = m.finish().unwrap().into_inner();
+        let d = Demuxer::from_slice(&bytes).unwrap();
+        assert!(d.file().is_webm());
+        let vi = d.tracks()[0].video.as_ref().unwrap();
+        assert_eq!((vi.display_width, vi.display_height), (Some(96), Some(32)));
+        assert_eq!(vi.colour.as_ref(), Some(&colour));
     }
 
     #[test]

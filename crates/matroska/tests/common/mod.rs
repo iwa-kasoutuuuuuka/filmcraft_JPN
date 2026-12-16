@@ -69,7 +69,7 @@ pub fn spec(name: &str) -> Option<Vec<String>> {
                 "-pix_fmt",
                 "yuv420p10le",
                 "-x265-params",
-                "log-level=error:bframes=3:keyint=10:hdr10=1:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400",
+                "log-level=error:bframes=3:keyint=10:hdr10=1:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400:frame-threads=1",
                 "-vf",
                 "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv",
             ],

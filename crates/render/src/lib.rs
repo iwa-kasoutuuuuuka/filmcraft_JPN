@@ -17,6 +17,7 @@ pub mod color_match;
 pub mod colorman;
 pub mod effects;
 pub mod facedet;
+pub mod fields;
 pub mod gpufx;
 pub mod gpufx_ext;
 pub mod gpufx_more;
@@ -373,12 +374,12 @@ pub(crate) fn base_layer(
     Some(match &pi.kind {
         ItemKind::Media(_) | ItemKind::Subclip { .. } => {
             let src = sources.source(item.item)?;
-            let frame = src.video_frame(FrameRequest { time: ft, scale: want }).ok()?;
+            let frame = fields::fetch(project, item, &src, ft, want)?;
             let n = decimation(frame.width as f32, src_size.0 as f32 * want);
             let img = colorman::decode(project, item.item, &frame, n, &seq.settings.color);
             match interpolation_blend(item, t, src.info().frame_rate()) {
-                Some((next_time, wgt)) => match src.video_frame(FrameRequest { time: next_time, scale: want }) {
-                    Ok(f2) if f2.width == frame.width && f2.height == frame.height => {
+                Some((next_time, wgt)) => match fields::fetch(project, item, &src, next_time, want) {
+                    Some(f2) if f2.width == frame.width && f2.height == frame.height => {
                         let b = colorman::decode(project, item.item, &f2, n, &seq.settings.color);
                         img.lerp(&b, wgt)
                     }
@@ -496,6 +497,9 @@ pub fn arc_source(s: impl filmcraft_media::MediaSource + 'static) -> SharedSourc
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod fields_tests;
 
 #[cfg(test)]
 mod lumetri_hdr_tests;

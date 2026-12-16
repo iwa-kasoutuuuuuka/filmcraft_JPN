@@ -1,0 +1,20 @@
+{
+  "name": "seedvc",
+  "kind": "voice-conversion",
+  "title": "Seed-VC v1 (zero-shot voice conversion, EXTERNAL test tool, GPL-3.0)",
+  "python": "G:/Gtemp/tts_bench/engines/seedvc/.venv/Scripts/python.exe",
+  "script": "E:/Zfilmcraft_JPN/tools/tts_bench/wrappers/seedvc_tts.py",
+  "cwd": "G:/Gtemp/tts_bench/engines/seedvc/repo",
+  "env": {"HF_HOME": "G:/Gtemp/tts_bench/hf", "PYTHONUTF8": "1"},
+  "capabilities": {"clone": true, "presets": [], "design": false, "instruct": false, "accentControl": false,
+                   "frontEnd": "none (audio in, no text)", "languages": ["any"], "voiceConversion": true, "f0Condition": true},
+  "sampleRate": 22050,
+  "measured": {"loadSeconds": 15.2, "vramGb": 4.1, "secondsPerChar": 0, "rtf": "0.09-0.40 (25 steps, first job includes warm-up)"},
+  "source": {"code": "https://github.com/Plachtaa/seed-vc@51383efd921027683c89e5348211d93ff12ac2a8",
+             "weights": "https://huggingface.co/Plachta/Seed-VC@257283f9f41585055e8f858fba4fd044e5caed6e (+ funasr/campplus, lj1995/VoiceConversionWebUI, openai/whisper-small, nvidia/bigvgan_v2_22khz_80band_256x, nvidia/bigvgan_v2_44khz_128band_512x)"},
+  "licence": {"code": "GPL-3.0", "weights": "Plachta/Seed-VC: gpl-3.0 (HF metadata; card body empty). Others: campplus Apache-2.0, rmvpe repo MIT, whisper-small Apache-2.0, bigvgan_v2 MIT",
+              "seenAt": ["https://github.com/Plachtaa/seed-vc/blob/main/LICENSE", "https://huggingface.co/Plachta/Seed-VC"]},
+  "watermark": "none found (not searched in depth)",
+  "changes": ["python 3.10 venv; torch/torchaudio 2.7.1+cu128 instead of the pinned 2.4.0", "no gradio/funasr/modelscope/sounddevice/resemblyzer installed", "descript-audio-codec 1.0.0 + deps with torch and numpy constrained", "matplotlib added"],
+  "notes": "NOT a TTS: jobs carry source + refAudio instead of text. Do not run in the text suites (bench.py --engines all would send text jobs and get errors). Use directly with --jobs."
+}

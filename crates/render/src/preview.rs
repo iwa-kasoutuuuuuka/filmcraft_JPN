@@ -315,6 +315,15 @@ fn hash_item(h: &mut Fnv128, project: &Project, it: &TrackItem, origin: Tick, de
     hash_source(h, project, it.item, depth);
 }
 
+/// Fingerprint of the pictures item `id` gives: its media, or a nested sequence's settings, clips,
+/// effects and transitions, recursively. Changes whenever what the item shows can change, so
+/// analyses cached per clip (Auto Reframe, Warp Stabilizer) key on it.
+pub(crate) fn source_fingerprint(project: &Project, id: ItemId) -> u64 {
+    let mut h = Fnv128::new();
+    hash_source(&mut h, project, id, 0);
+    (h.0 ^ (h.0 >> 64)) as u64
+}
+
 fn hash_source(h: &mut Fnv128, project: &Project, id: ItemId, depth: u32) {
     let Some(pi) = project.item(id) else {
         h.json(&"missing");

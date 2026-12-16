@@ -243,3 +243,90 @@ fn bitrate_mode_follows_the_target_on_detailed_pictures() {
     assert!(low < 300.0, "150 kbps asked, {low:.0} kbps made");
     assert!(high > low * 3.0, "the target steers the size: {low:.0} vs {high:.0} kbps");
 }
+
+/// 10-bit PQ (HDR10): Main profile with high_bitdepth, BT.2020 / PQ in the sequence header,
+/// mastering-display and content-light metadata OBUs on the key frame, `av1C` complete before the
+/// first packet; our decoder returns 10-bit pictures close to the source.
+#[test]
+fn ten_bit_hdr10_roundtrip() {
+    let (w, h) = (96usize, 64usize);
+    let (cw, ch) = (w / 2, h / 2);
+    let mut cfg = EncoderConfig::new(w as u32, h as u32, 24, 1);
+    cfg.rate = RateControl::Quantizer(60);
+    cfg.bit_depth = 10;
+    cfg.color = ColorConfig { primaries: 9, transfer: 16, matrix: 9, full_range: false };
+    cfg.hdr = Some(HdrMetadata { max_cll: 1000, max_fall: 400, ..HdrMetadata::bt2020(1000.0, 0.0001) });
+    let mut enc = Encoder::new(&cfg).unwrap();
+    // av1C before any packet: the configured stream (high_bitdepth), no config OBUs yet
+    let early = enc.av1c();
+    assert_eq!((early.len(), early[2] & 0x40), (4, 0x40), "high_bitdepth");
+    let mut pics = Vec::new();
+    let mut packets = Vec::new();
+    for i in 0..6 {
+        let (y8, u8_, v8) = picture(w, h, i);
+        // 10-bit: the 8-bit picture × 4 plus a fine ramp an 8-bit stream could not carry
+        let y: Vec<u16> = y8.iter().enumerate().map(|(k, s)| *s as u16 * 4 + (k % 4) as u16).collect();
+        let u: Vec<u16> = u8_.iter().map(|s| *s as u16 * 4).collect();
+        let v: Vec<u16> = v8.iter().map(|s| *s as u16 * 4).collect();
+        packets.extend(enc.encode16(&YuvFrame16 { y: &y, u: &u, v: &v, y_stride: w, uv_stride: cw }).unwrap());
+        pics.push((y, u, v));
+    }
+    packets.extend(enc.flush().unwrap());
+    assert_eq!(packets.len(), 6);
+    let seq = enc.sequence_header_obu().unwrap().to_vec();
+    let av1c = enc.av1c();
+    assert_eq!((&av1c[4..], av1c[2] & 0x40), (&seq[..], 0x40));
+    let parsed = filmcraft_av1::SequenceHeader::parse(obus(&seq).unwrap()[0].payload).unwrap();
+    assert_eq!(parsed.profile, 0);
+    assert_eq!(parsed.color.bit_depth, 10);
+    assert_eq!((parsed.color.color_primaries, parsed.color.transfer_characteristics, parsed.color.matrix_coefficients), (9, 16, 9));
+    // metadata OBUs (type 5) on the key frame: HDR CLL (1) and HDR MDCV (2)
+    let meta: Vec<u8> = obus(&packets[0].data).unwrap().iter().filter(|o| o.obu_type == 5).filter_map(|o| o.payload.first().copied()).collect();
+    assert!(meta.contains(&1) && meta.contains(&2), "metadata types {meta:?}");
+    let mut dec = filmcraft_av1::Decoder::new();
+    let mut shown = Vec::new();
+    dec.decode(&seq).unwrap();
+    for p in &packets {
+        shown.extend(dec.decode(&p.data).unwrap());
+    }
+    shown.extend(dec.flush());
+    assert_eq!(shown.len(), 6);
+    let psnr10 = |a: &[u16], b: &[u16]| {
+        let n = a.len().min(b.len()).max(1);
+        let mse = a.iter().zip(b).map(|(x, y)| (*x as f64 - *y as f64).powi(2)).sum::<f64>() / n as f64;
+        if mse == 0.0 { 99.0 } else { 10.0 * (1023.0 * 1023.0 / mse).log10() }
+    };
+    for (pic, (y, u, v)) in shown.iter().zip(&pics) {
+        assert_eq!((pic.width, pic.height, pic.bit_depth), (w as u32, h as u32, 10));
+        let (py, pu, pv) = (psnr10(y, &pic.planes[0]), psnr10(u, &pic.planes[1]), psnr10(v, &pic.planes[2]));
+        assert!(py > 35.0 && pu > 35.0 && pv > 35.0, "PSNR {py:.1} / {pu:.1} / {pv:.1}");
+    }
+    let _ = ch;
+}
+
+/// A picture of the wrong depth, a bad bit depth and hostile HDR numbers are errors or clamped,
+/// never panics.
+#[test]
+fn bit_depth_mismatch_and_hostile_hdr() {
+    assert!(Encoder::new(&EncoderConfig { bit_depth: 12, ..EncoderConfig::new(32, 32, 25, 1) }).is_err());
+    assert!(Encoder::new(&EncoderConfig { bit_depth: 0, ..EncoderConfig::new(32, 32, 25, 1) }).is_err());
+    let (y8, c8) = (vec![0u8; 32 * 32], vec![0u8; 16 * 16]);
+    let (y16, c16) = (vec![u16::MAX; 32 * 32], vec![u16::MAX; 16 * 16]);
+    let mut e8 = Encoder::new(&EncoderConfig::new(32, 32, 25, 1)).unwrap();
+    assert!(matches!(e8.encode16(&YuvFrame16 { y: &y16, u: &c16, v: &c16, y_stride: 32, uv_stride: 16 }), Err(Error::Frame(_))));
+    let mut cfg = EncoderConfig { bit_depth: 10, ..EncoderConfig::new(32, 32, 25, 1) };
+    cfg.hdr = Some(HdrMetadata {
+        primaries: [(f64::NAN, -1.0), (f64::INFINITY, 2.0), (0.0, 0.0)],
+        white_point: (9.0, f64::NEG_INFINITY),
+        max_luminance: f64::MAX,
+        min_luminance: -5.0,
+        max_cll: u16::MAX,
+        max_fall: u16::MAX,
+    });
+    let mut e10 = Encoder::new(&cfg).unwrap();
+    assert!(matches!(e10.encode(&YuvFrame { y: &y8, u: &c8, v: &c8, y_stride: 32, uv_stride: 16 }), Err(Error::Frame(_))));
+    assert!(matches!(e10.encode16(&YuvFrame16 { y: &y16[..10], u: &c16, v: &c16, y_stride: 32, uv_stride: 16 }), Err(Error::Frame(_))));
+    // out-of-range samples are clamped to 1023
+    e10.encode16(&YuvFrame16 { y: &y16, u: &c16, v: &c16, y_stride: 32, uv_stride: 16 }).unwrap();
+    assert_eq!(e10.flush().unwrap().len(), 1);
+}

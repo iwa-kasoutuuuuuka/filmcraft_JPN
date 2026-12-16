@@ -92,3 +92,29 @@ Hosting VST3 audio plug-ins (later Audio Units) needs FFI into the plug-in's own
 hostile, modules never unloaded, the format-neutral safe interface in `filmcraft-audio-dsp`. Unlike
 the OS media APIs, a plug-in is third-party code in our process: ADR 0002 records what that means
 for crashes and the planned out-of-process host.
+
+## Amendment 3 (2026-12-02): decoded pictures shared with the compositor
+
+- **Status:** proposed (2026-12-02, issue #30); in effect only where the compositor runs on
+  Direct3D 12, pending the project owner's review
+
+Reading every hardware-decoded picture back into system memory and uploading it again was most of
+what 4K hardware decoding cost (two bus trips and two full-picture CPU copies per frame). Handing
+the decoder's texture to the wgpu compositor needs FFI on both sides: Direct3D 11 / DXGI to make a
+shared texture and copy the picture into it, Direct3D 12 to open it on wgpu's device, and wgpu's
+`unsafe` interop entry points (`Device::as_hal`, `hal::dx12::Device::texture_from_raw`,
+`Device::create_texture_from_hal`). It goes in `crates/platform` too (`d3dshare`), under rules 1–5
+above:
+
+- the public API is safe: `enable_gpu_frames(&wgpu::Device) -> Result<(), String>`; the picture
+  travels as `filmcraft_frame::PixelData::Gpu` behind the safe `GpuSurface` trait, and the
+  compositor (`filmcraft_gpu::external`, no `unsafe`) gets a plain `wgpu::Texture` from the
+  registered `Importer`;
+- the fallback guarantee holds: when the interop is not available (another backend or adapter,
+  no NV12 textures, a refused shared texture, a full pool) pictures are read back exactly as
+  before, and anything that needs pixels in memory reads a GPU picture back once
+  (`VideoFrame::cpu`); the read-back and the composited image are tested equal to the software
+  decoder's;
+- synchronisation is the decoder's own (an event query after the GPU copy, waited for before the
+  picture is handed out) plus delayed first-in first-out reuse of the shared textures, so no
+  picture is overwritten while a submitted draw may still read it.

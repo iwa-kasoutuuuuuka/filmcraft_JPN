@@ -109,10 +109,22 @@ impl FilmcraftApp {
         if p.anchor_time < 0.0 {
             p.anchor_time = now;
         }
-        let elapsed = match self.audio.as_ref().filter(|_| p.audio).and_then(|a| a.played_frames().map(|f| (f, a.sample_rate()))) {
-            Some((f, sr)) if sr > 0 => f as f64 / f64::from(sr),
-            _ => now - p.anchor_time,
+        if p.audio
+            && let Some(a) = self.audio.as_mut()
+        {
+            a.poll();
+        }
+        let audio_elapsed = match self.audio.as_ref().filter(|_| p.audio).and_then(|a| a.played_frames().map(|f| (f, a.sample_rate()))) {
+            Some((f, sr)) if sr > 0 => Some(f as f64 / f64::from(sr)),
+            _ => None,
         };
+        if p.audio && audio_elapsed.is_none() {
+            // the audio output failed for good (#23): carry on from here on the wall clock
+            p.audio = false;
+            p.anchor_tick = self.session.state.source_playhead;
+            p.anchor_time = now;
+        }
+        let elapsed = audio_elapsed.unwrap_or(now - p.anchor_time);
         let last = (v.end - v.rate.frame_duration()).max(v.start);
         let t = p.anchor_tick + Tick::from_seconds_f64(elapsed * p.speed);
         self.source_play = Some(p);

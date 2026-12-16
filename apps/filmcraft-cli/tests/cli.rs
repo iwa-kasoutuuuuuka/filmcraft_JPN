@@ -26,15 +26,12 @@ fn help_and_usage_errors() {
 
 #[test]
 fn probe_reports_mpeg_transport_and_program_streams() {
-    let Some(ffmpeg) = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"].into_iter().find(|p| std::path::Path::new(p).exists()) else {
-        eprintln!("SKIPPED (probe_reports_mpeg_transport_and_program_streams): ffmpeg not found");
-        return;
-    };
+    let Some(ffmpeg) = filmcraft_testkit::ffmpeg_or_skip("probe_reports_mpeg_transport_and_program_streams") else { return };
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/cli-tests").join(format!("mpeg-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     for (name, fmt, extra) in [("a.ts", "mpegts", &["-mpegts_m2ts_mode", "0"][..]), ("b.vob", "vob", &[][..])] {
         let out = dir.join(name);
-        let st = Command::new(ffmpeg)
+        let st = Command::new(&ffmpeg)
             .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000"])
             .args(["-t", "0.5", "-c:v", "mpeg2video", "-c:a", "mp2", "-ac", "2", "-f", fmt])
             .args(extra)
@@ -135,7 +132,7 @@ fn export_with_presets() {
     let v = json_out(&o);
     assert_eq!(v["preset"], "Apple ProRes 422 Proxy");
     assert!(std::fs::metadata(&out).map(|m| m.len() > 1000).unwrap_or(false));
-    if let Some(ffprobe) = ["/opt/homebrew/bin/ffprobe", "/usr/local/bin/ffprobe", "/usr/bin/ffprobe"].into_iter().find(|p| std::path::Path::new(p).exists()) {
+    if let Some(ffprobe) = filmcraft_testkit::ffprobe_or_skip("ProRes Proxy preset export") {
         let p = Command::new(ffprobe)
             .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,profile,width", "-of", "csv=p=0", out.to_str().unwrap()])
             .output()

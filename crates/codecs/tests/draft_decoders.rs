@@ -97,7 +97,7 @@ fn hevc() {
             "-preset",
             "fast",
             "-x265-params",
-            "bframes=4:b-pyramid=1:keyint=24:log-level=error",
+            "bframes=4:b-pyramid=1:keyint=24:log-level=error:frame-threads=1",
             "-pix_fmt",
             "yuv420p",
             "-tag:v",

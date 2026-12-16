@@ -1,0 +1,20 @@
+{
+  "name": "qwen3-design",
+  "title": "Qwen3-TTS 12Hz 1.7B VoiceDesign (voice from a description)",
+  "python": "E:/Zfilmcraft_JPN/tools/qwen3-tts/.venv/Scripts/python.exe",
+  "script": "E:/Zfilmcraft_JPN/tools/tts_bench/wrappers/qwen3_tts.py",
+  "args": ["--mode", "design"],
+  "cwd": "E:/Zfilmcraft_JPN/tools/qwen3-tts",
+  "env": {"HF_HOME": "C:/Users/Gisa_M3/.cache/huggingface"},
+  "capabilities": {"clone": false, "presets": [], "design": true, "instruct": true,
+                   "accentControl": false, "frontEnd": "model", "languages": ["ja", "en", "zh", "ko"]},
+  "sampleRate": 24000,
+  "measured": {"loadSeconds": 30.1, "vramGb": 4.79, "secondsPerChar": 0.73},
+  "source": {"code": "https://github.com/QwenLM/Qwen3-TTS (pip qwen-tts 0.1.1, no git commit recorded in the install)",
+             "weights": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign@5ecdb67327fd37bb2e042aab12ff7391903235d3"},
+  "licence": {"code": "Apache-2.0", "weights": "Apache-2.0",
+              "seenAt": ["https://github.com/QwenLM/Qwen3-TTS", "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base"]},
+  "watermark": "none (not mentioned in the model card or the repository page)",
+  "changes": ["none: existing install used read-only (torch 2.12.0.dev20260408+cu128, qwen-tts 0.1.1)"],
+  "notes": "Extra `args` list in this descriptor. The voice is described by the job field `design` (or `instruct`); without either a default description is used. The same description gives a slightly different voice on every line (the helper's README: speak one line, then clone it with qwen3-base). A job with refAudio gets an 'unsupported' error. Smoke lines used the description 30代の女性、落ち着いた穏やかな声、ゆっくり話す. Weights in the default Hugging Face cache on C: (not moved)."
+}

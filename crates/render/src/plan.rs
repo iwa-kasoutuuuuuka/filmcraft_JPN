@@ -19,7 +19,6 @@ use std::sync::Arc;
 use filmcraft_color::{ColorPipeline, ColorSpace};
 use filmcraft_frame::{PixelData, VideoFrame};
 use filmcraft_geom::Affine;
-use filmcraft_media::FrameRequest;
 use filmcraft_project::{ItemId, ItemKind, Project, Sequence, TrackItem};
 use filmcraft_time::Tick;
 
@@ -285,7 +284,7 @@ fn gpu_decodes(pipe: &ColorPipeline, cs: ColorSpace, frame: &VideoFrame) -> bool
     if pipe.is_plain() {
         return !crate::colorman::needs_management(pipe, cs, frame);
     }
-    let yuv = matches!(frame.data, PixelData::Yuv8 { .. } | PixelData::Yuv16 { .. });
+    let yuv = matches!(frame.data, PixelData::Yuv8 { .. } | PixelData::Yuv16 { .. } | PixelData::Gpu(_));
     let space = match cs {
         ColorSpace::Rec709 | ColorSpace::Srgb | ColorSpace::Linear709 => !matches!(frame.data, PixelData::RgbaF32(_)),
         ColorSpace::Rec2100Pq | ColorSpace::Rec2100Hlg => yuv,
@@ -400,7 +399,7 @@ fn push_item(
         let motion = motion_matrix(seq, item, size, mt);
         let lin = ((motion.a * motion.a + motion.b * motion.b).sqrt()).max((motion.c * motion.c + motion.d * motion.d).sqrt());
         let want = (lin * opts.scale as f64).clamp(1.0 / 64.0, 1.0) as f32;
-        let Ok(frame) = src.video_frame(FrameRequest { time: ft, scale: want }) else { return };
+        let Some(frame) = crate::fields::fetch(project, item, &src, ft, want) else { return };
         let cs = crate::colorman::source_space(project, item.item, &frame);
         // log / HDR / wide-gamut media is converted on the CPU (below), and so are blended
         // in-between frames (Frame Blending / Optical Flow on speed-changed clips)

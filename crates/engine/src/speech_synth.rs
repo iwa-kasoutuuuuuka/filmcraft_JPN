@@ -59,6 +59,8 @@ pub(crate) fn synthesizer(s: &Session, p: &Value) -> Arc<dyn Synthesizer> {
     e.model = str_p(p, "model").map(str::to_string);
     e.device = str_p(p, "device").map(str::to_string);
     e.language = str_p(p, "language").map(str::to_string);
+    e.seed = p.get("seed").and_then(Value::as_u64);
+    e.takes = p.get("takes").and_then(Value::as_u64).map_or(1, |n| u32::try_from(n.clamp(1, u64::from(filmcraft_speech::synth::MAX_TAKES))).unwrap_or(1));
     Arc::new(e)
 }
 
@@ -278,7 +280,7 @@ pub fn commands() -> Vec<CommandSpec> {
         spec(
             "speech.synthesize",
             "Synthesize Speech",
-            r#"{"engine":"qwen3|aivisspeech|voicevox"="qwen3","url":str?,"lines":[{"id":str?,"text":str,"refAudio":str?,"refText":str?,"speaker":"Speaker/Style"|str?,"instruct":str?,"language":str?}]?,"text":str?,"id":str?,"refAudio":str?,"refText":str?,"speaker":"Speaker/Style"|str?,"instruct":str?,"language":str?,"speed":f64?,"pitch":f64?,"intonation":f64?,"volume":f64?,"out":str?,"import":bool?,"bin":binId?,"model":str?,"device":str?,"python":str?,"script":str?}"#,
+            r#"{"engine":"qwen3|aivisspeech|voicevox"="qwen3","url":str?,"lines":[{"id":str?,"text":str,"refAudio":str?,"refText":str?,"speaker":"Speaker/Style"|str?,"instruct":str?,"language":str?}]?,"text":str?,"id":str?,"refAudio":str?,"refText":str?,"speaker":"Speaker/Style"|str?,"instruct":str?,"language":str?,"speed":f64?,"pitch":f64?,"intonation":f64?,"volume":f64?,"out":str?,"import":bool?,"bin":binId?,"model":str?,"device":str?,"python":str?,"script":str?,"seed":n?,"takes":n?}"#,
             always,
             synthesize,
             true,

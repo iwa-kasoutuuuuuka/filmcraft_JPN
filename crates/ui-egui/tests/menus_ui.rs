@@ -365,3 +365,467 @@ fn silence_vertical_and_censor_dialogs() {
     let r = d.exec("sequence.removeSilence", json!({"action": "detect"}));
     assert!(r["found"].is_u64() && !d.dialog_open(), "{r}");
 }
+
+/// Sequence ▸ Auto Edit…: the dialog takes the Project panel selection (or files), a style and
+/// options, and makes a new sequence in one undo step; Make Cover Image… has its own dialog.
+#[test]
+fn auto_edit_dialog() {
+    let mut d = Driver::new();
+    let menus = d.ok("ui.menu.list", json!({}));
+    let find = |id: &str| menus.as_array().unwrap().iter().find(|m| m["id"] == id).cloned().unwrap_or_else(|| panic!("{id} not in menus"));
+    assert_eq!(find("sequence.autoEdit")["label"], "Auto Edit…");
+    assert_eq!(find("sequence.autoEdit")["path"], json!(["Sequence"]));
+    assert_eq!(find("sequence.makeCover")["label"], "Make Cover Image…");
+
+    let media: Vec<u64> = {
+        let p = &d.app().session.project;
+        let mut v: Vec<u64> = p.items.values().filter(|i| i.as_media().is_some_and(|m| m.info.video.is_some())).map(|i| i.id.0).collect();
+        v.sort_unstable();
+        v.truncate(2);
+        v
+    };
+    assert_eq!(media.len(), 2);
+    assert_eq!(d.menu("sequence.autoEdit")["dialog"], "autoEdit");
+    for id in [
+        "autoEdit.mediaText",
+        "autoEdit.addFiles",
+        "autoEdit.order.captured",
+        "autoEdit.style.game",
+        "autoEdit.style.travel",
+        "autoEdit.removeSilence",
+        "autoEdit.captions",
+        "autoEdit.music",
+        "autoEdit.music.browse",
+        "autoEdit.vertical.9:16",
+        "autoEdit.cover",
+        "autoEdit.zoomCuts",
+        "autoEdit.chapters",
+        "autoEdit.highlight",
+        "autoEdit.hook",
+        "autoEdit.broll",
+        "autoEdit.broll.browse",
+        "autoEdit.shorts",
+        "autoEdit.thumbnails",
+        "autoEdit.karaoke",
+        "autoEdit.speakerCaptions",
+        "autoEdit.retakes",
+        "autoEdit.multicam",
+        "autoEdit.ok",
+        "autoEdit.cancel",
+    ] {
+        assert!(d.has(id), "{id}");
+    }
+    d.click("autoEdit.cancel");
+    assert!(!d.dialog_open());
+
+    let undo0 = d.app().session.history.undo.len();
+    d.menu("sequence.autoEdit");
+    d.ok("ui.set", json!({"menuDialog": {"items": media, "transcribe": false, "removeSilence": false}}));
+    d.click("autoEdit.style.game");
+    d.click("autoEdit.order.name");
+    d.click("autoEdit.ok");
+    assert!(!d.dialog_open(), "{:?}", d.app().ui.extras.dialog);
+    let active = d.app().session.state.active_sequence.unwrap();
+    assert_eq!(d.app().session.project.item(active).unwrap().name, "Auto Edit (Gaming)");
+    assert_eq!(d.app().session.active_sequence().unwrap().video_tracks[0].items.len(), 2);
+    assert_eq!(d.app().session.history.undo.len(), undo0 + 1);
+    assert_eq!(d.app().session.history.undo.last().unwrap().0, "Auto Edit");
+
+    assert_eq!(d.menu("sequence.makeCover")["dialog"], "makeCover");
+    for id in ["makeCover.title", "makeCover.candidates", "makeCover.ok", "makeCover.cancel"] {
+        assert!(d.has(id), "{id}");
+    }
+    d.click("makeCover.cancel");
+    assert!(!d.dialog_open());
+}
+
+#[test]
+fn auto_edit_dialog_params() {
+    let q = filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({
+        "mediaText": "  a.mov
+
+\"C:/x y/b.mp4\"
+", "items": [], "style": "travel", "order": "captured", "removeSilence": true,
+        "language": "auto", "music": "  ", "narration": "こんにちは", "vertical": "off", "cover": true, "coverTitle": ""
+    }));
+    assert_eq!(q["media"], json!(["a.mov", "C:/x y/b.mp4"]));
+    assert!(q.get("items").is_none() && q.get("music").is_none() && q.get("language").is_none() && q.get("coverTitle").is_none(), "{q}");
+    assert_eq!(q["vertical"], false);
+    assert_eq!(q["narration"], "こんにちは");
+    let q = filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({"vertical": "4:5", "language": "ja"}));
+    assert_eq!((q["vertical"].as_str(), q["language"].as_str()), (Some("4:5"), Some("ja")));
+    // ticked zoom is the style's choice; unticked turns it off; the highlight carries its length
+    assert!(q.get("zoomCuts").is_none() && q.get("highlight").is_none(), "{q}");
+    let q =
+        filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({"zoomCuts": false, "chapters": true, "highlight": true, "highlightSeconds": 500.0}));
+    assert_eq!((q["zoomCuts"].clone(), q["chapters"].clone(), q["highlight"].clone()), (json!(false), json!(true), json!(180.0)));
+    // unticked karaoke is the style's choice; the counts and lengths are clamped; the B-roll folder is passed on
+    assert!(q.get("karaoke").is_none() && q.get("hook").is_none() && q.get("shorts").is_none() && q.get("broll").is_none(), "{q}");
+    let q = filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({
+        "karaoke": true, "speakerCaptions": false, "hook": true, "hookSeconds": 99.0, "broll": " \"D:/b roll\" ", "shorts": true, "shortsCount": 0.0,
+        "thumbnails": true, "thumbnailsCount": 4.0
+    }));
+    assert_eq!(
+        (q["karaoke"].clone(), q["speakerCaptions"].clone(), q["hook"].clone(), q["broll"].clone(), q["shorts"].clone(), q["thumbnails"].clone()),
+        (json!(true), json!(false), json!(15.0), json!("D:/b roll"), json!(1.0), json!(4.0))
+    );
+    // retakes: ticked is the style's choice, unticked turns them off; multicam only when ticked
+    let q = filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({"retakes": true, "multicam": false}));
+    assert!(q.get("retakes").is_none() && q.get("multicam").is_none(), "{q}");
+    let q = filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({"retakes": false, "multicam": true}));
+    assert_eq!((q["retakes"].clone(), q["multicam"].clone()), (json!(false), json!(true)));
+    // reactions: unticked is the style's choice, ticked is on; the sound folder is passed on
+    assert!(q.get("reactions").is_none() && q.get("sfxFolder").is_none(), "{q}");
+    let q = filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({"reactions": true, "sfxFolder": " \"D:/sfx\" "}));
+    assert_eq!((q["reactions"].clone(), q["sfxFolder"].clone()), (json!(true), json!("D:/sfx")));
+    // Add B-roll: the folder, else the Project panel selection
+    let b = filmcraft_ui_egui::panels::menu_dialogs::broll_params(
+        &json!({"folder": "", "seconds": 0.0, "every": 15.0, "match": false}),
+        &[filmcraft_project::ItemId(7)],
+    );
+    assert_eq!((b["items"].clone(), b["seconds"].clone(), b["match"].clone()), (json!([7]), json!(1.0), json!(false)));
+    let b = filmcraft_ui_egui::panels::menu_dialogs::broll_params(&json!({"folder": "E:/clips"}), &[]);
+    assert_eq!(b["folder"], "E:/clips");
+    assert!(b.get("items").is_none());
+}
+
+/// Sequence ▸ Zoom Jump Cuts…, Markers ▸ Add Chapters Automatically…, Sequence ▸ Make Highlight
+/// Short…: each opens its dialog and runs as one undo step.
+#[test]
+fn finishing_touch_dialogs() {
+    let mut d = Driver::new();
+    let menus = d.ok("ui.menu.list", json!({}));
+    let find = |id: &str| menus.as_array().unwrap().iter().find(|m| m["id"] == id).cloned().unwrap_or_else(|| panic!("{id} not in menus"));
+    assert_eq!(find("sequence.zoomJumpCuts")["path"], json!(["Sequence"]));
+    assert_eq!(find("sequence.autoChapters")["path"], json!(["Markers"]));
+    assert_eq!(find("sequence.makeHighlight")["label"], "Make Highlight Short…");
+    for (cmd, pre, ids) in [
+        ("sequence.zoomJumpCuts", "zoomJumpCuts", vec!["zoom"]),
+        ("sequence.autoChapters", "autoChapters", vec!["minSeconds", "replace"]),
+        ("sequence.makeHighlight", "makeHighlight", vec!["seconds", "aspect.9:16", "aspect.none", "captions"]),
+        ("sequence.makeHighlights", "makeHighlights", vec!["count", "seconds", "aspect.9:16", "captions"]),
+        ("sequence.addHook", "addHook", vec!["seconds"]),
+        ("sequence.addBroll", "addBroll", vec!["folder", "folder.browse", "seconds", "every", "match"]),
+        ("sequence.addReactions", "addReactions", vec!["sfx", "zoom", "zoomScale", "emphasis", "sfxFolder", "sfxFolder.browse"]),
+        ("sequence.makeThumbnails", "makeThumbnails", vec!["count", "title", "titleColor"]),
+    ] {
+        assert_eq!(d.menu(cmd)["dialog"], pre);
+        for id in ids.iter().map(|i| format!("{pre}.{i}")).chain([format!("{pre}.ok"), format!("{pre}.cancel")]) {
+            assert!(d.has(&id), "{id}");
+        }
+        d.click(&format!("{pre}.cancel"));
+        assert!(!d.dialog_open());
+    }
+    let undo0 = d.app().session.history.undo.len();
+    d.menu("sequence.autoChapters");
+    d.ok("ui.set", json!({"menuDialog": {"minSeconds": 1.0}}));
+    d.click("autoChapters.ok");
+    assert!(!d.dialog_open(), "{:?}", d.app().ui.status);
+    assert_eq!(d.app().session.history.undo.len(), undo0 + 1);
+    assert!(d.app().session.active_sequence().unwrap().markers.iter().any(|m| m.kind == filmcraft_project::MarkerKind::Chapter));
+
+    // the opening hook from its dialog: the sequence grows by the hook, one undo step
+    let dur0 = d.app().session.active_sequence().unwrap().duration();
+    let undo0 = d.app().session.history.undo.len();
+    d.menu("sequence.addHook");
+    d.ok("ui.set", json!({"menuDialog": {"seconds": 2.0}}));
+    d.click("addHook.ok");
+    assert!(!d.dialog_open(), "{:?}", d.app().ui.status);
+    let grown = d.app().session.active_sequence().unwrap().duration() - dur0;
+    assert!((grown.seconds() - 2.0).abs() < 0.1, "{}", grown.seconds());
+    assert_eq!(d.app().session.history.undo.len(), undo0 + 1);
+
+    // Add Reaction Effects: the dialog runs the command (no moment in a silent demo clip is fine)
+    let undo0 = d.app().session.history.undo.len();
+    d.menu("sequence.addReactions");
+    d.ok("ui.set", json!({"menuDialog": {"sfx": false, "zoomScale": 130.0}}));
+    d.click("addReactions.ok");
+    assert!(!d.dialog_open(), "{:?}", d.app().ui.status);
+    assert!(d.app().session.history.undo.len() <= undo0 + 1);
+
+    // Caption Colours by Speaker is there once the sequence has captions
+    d.app().session.execute("captions.newTrack", json!({})).unwrap();
+    let found = d.ok("ui.menu.list", json!({}));
+    assert!(found.as_array().unwrap().iter().any(|m| m["id"] == "captions.styleBySpeaker"));
+    assert_eq!(d.menu("captions.styleBySpeaker")["dialog"], "styleBySpeaker");
+    for id in ["styleBySpeaker.colors", "styleBySpeaker.sides", "styleBySpeaker.ok"] {
+        assert!(d.has(id), "{id}");
+    }
+    d.click("styleBySpeaker.ok");
+    assert!(!d.dialog_open(), "{:?}", d.app().ui.status);
+    let st = &d.app().session.active_sequence().unwrap().caption_tracks[0].style;
+    assert!(st.speaker_colors && st.speaker_sides);
+}
+
+/// A translation server that answers every request with the same words.
+struct EchoServer;
+
+impl filmcraft_engine::translate::HttpJson for EchoServer {
+    fn post_json(&self, _url: &str, body: &Value, _t: std::time::Duration) -> Result<Value, filmcraft_engine::translate::HttpFail> {
+        let n = body["q"].as_array().map_or(0, Vec::len);
+        Ok(json!({"translatedText": (0..n).map(|i| format!("Translated {i}")).collect::<Vec<_>>()}))
+    }
+}
+
+/// Sequence ▸ Transcript ▸ Translate Captions… and Export All Captions…: the dialogs, their
+/// automation ids, one undo step, the status line and the files.
+#[test]
+fn translate_and_export_caption_dialogs() {
+    let mut d = Driver::new();
+    // the items are there once the sequence has captions
+    let menus = d.ok("ui.menu.list", json!({}));
+    let item = |menus: &Value, id: &str| menus.as_array().unwrap().iter().find(|m| m["id"] == id).cloned();
+    assert!(item(&menus, "captions.translate").is_none_or(|m| m["enabled"] == false), "nothing to translate yet");
+    for (t, text) in [(1.0, "こんにちは"), (4.0, "ありがとう")] {
+        d.exec("captions.add", json!({"seconds": t, "text": text, "durationSeconds": 2.0}));
+    }
+    d.exec("captions.setTrack", json!({"track": "C1", "language": "ja", "name": "Japanese"}));
+    d.app().session.http_json = Some(std::sync::Arc::new(EchoServer));
+    let menus = d.ok("ui.menu.list", json!({}));
+    let m = item(&menus, "captions.translate").expect("in the menu");
+    assert_eq!((m["path"].clone(), m["label"].clone()), (json!(["Sequence", "Transcript"]), json!("Translate Captions…")));
+    assert_eq!(item(&menus, "captions.exportAll").unwrap()["label"], "Export All Captions…");
+
+    assert_eq!(d.menu("captions.translate")["dialog"], "translateCaptions");
+    for id in ["language", "engine", "url", "wrap", "maxChars", "ok", "cancel"] {
+        assert!(d.has(&format!("translateCaptions.{id}")), "{id}");
+    }
+    d.click("translateCaptions.cancel");
+    assert!(!d.dialog_open());
+
+    let undo0 = d.app().session.history.undo.len();
+    d.menu("captions.translate");
+    d.ok("ui.set", json!({"menuDialog": {"language": "ko", "engine": "libretranslate", "wrap": true, "maxChars": 20.0}}));
+    d.click("translateCaptions.ok");
+    assert!(!d.dialog_open(), "{:?}", d.app().ui.extras.dialog);
+    assert_eq!(d.app().session.history.undo.len(), undo0 + 1);
+    let q = d.app().session.active_sequence().unwrap();
+    assert_eq!((q.caption_tracks[0].name.as_str(), q.caption_tracks[0].language.as_str()), ("한국어", "ko"));
+    assert_eq!(q.caption_tracks[0].captions[1].text, "Translated 1");
+    assert!(d.app().ui.status.contains("한국어"), "{:?}", d.app().ui.status);
+    // an unreachable server keeps the dialog open with the message
+    d.app().session.http_json = None;
+    d.menu("captions.translate");
+    d.ok("ui.set", json!({"menuDialog": {"language": "fr", "engine": "ollama", "url": "http://127.0.0.1:9"}}));
+    d.click("translateCaptions.ok");
+    assert!(d.dialog_open());
+    assert!(d.app().ui.extras.dialog.as_ref().unwrap().error.contains("Ollama"), "{:?}", d.app().ui.extras.dialog);
+    assert_eq!(d.app().session.history.undo.len(), undo0 + 1, "nothing changed");
+    d.click("translateCaptions.cancel");
+
+    // Export All Captions…
+    assert_eq!(d.menu("captions.exportAll")["dialog"], "exportAllCaptions");
+    for id in ["dir", "dir.browse", "format.srt", "format.vtt", "ok", "cancel"] {
+        assert!(d.has(&format!("exportAllCaptions.{id}")), "{id}");
+    }
+    let dir = std::env::temp_dir().join(format!("fc-export-all-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    d.click("exportAllCaptions.ok");
+    assert!(d.dialog_open(), "a folder is needed");
+    d.ok("ui.set", json!({"menuDialog": {"dir": dir.to_string_lossy(), "format": "vtt"}}));
+    d.click("exportAllCaptions.ok");
+    assert!(!d.dialog_open(), "{:?}", d.app().ui.status);
+    let mut names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert!(names.iter().any(|n| n.ends_with(".ja.vtt")) && names.iter().any(|n| n.ends_with(".ko.vtt")), "{names:?}");
+
+    // Auto Edit's "Translate the captions" and its languages
+    let q = filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({"translate": true, "translateLanguages": "en, ko、zh-Hans"}));
+    assert_eq!(q["translate"], json!(["en", "ko", "zh-Hans"]));
+    let q = filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({"translate": true, "translateLanguages": "  "}));
+    assert!(q.get("translate").is_none(), "{q}");
+    let q = filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({"translate": false, "translateLanguages": "en"}));
+    assert!(q.get("translate").is_none(), "{q}");
+    d.menu("sequence.autoEdit");
+    for id in ["captions", "translate"] {
+        assert!(d.has(&format!("autoEdit.{id}")), "{id}");
+    }
+    d.ok("ui.set", json!({"menuDialog": {"translate": true}}));
+    d.frames(2);
+    assert!(d.has("autoEdit.translateLanguages"));
+    d.click("autoEdit.cancel");
+}
+
+/// File ▸ Export ▸ Export for Platforms… and Sequence ▸ Write Video Description…: their dialogs,
+/// the sites ticked, and the description written from the dialog.
+#[test]
+fn publishing_dialogs() {
+    let mut d = Driver::new();
+    let menus = d.ok("ui.menu.list", json!({}));
+    let find = |id: &str| menus.as_array().unwrap().iter().find(|m| m["id"] == id).cloned().unwrap_or_else(|| panic!("{id} not in menus"));
+    assert_eq!(find("export.forPlatforms")["path"], json!(["File", "Export"]));
+    assert_eq!(find("export.forPlatforms")["label"], "Export for Platforms…");
+    assert_eq!(find("sequence.writeDescription")["path"], json!(["Sequence"]));
+    assert_eq!(d.menu("export.forPlatforms")["dialog"], "exportForPlatforms");
+    for k in ["youtube", "shorts", "tiktok", "instagramReels", "instagramFeed", "x", "dir", "dir.browse", "name", "thumbnails", "ok", "cancel"] {
+        let id = format!("exportForPlatforms.{k}");
+        assert!(d.has(&id), "{id}");
+    }
+    // no site ticked: the dialog stays open with a message and nothing is exported
+    for k in ["youtube", "shorts"] {
+        d.click(&format!("exportForPlatforms.{k}"));
+    }
+    let jobs0 = d.app().session.jobs.len();
+    d.click("exportForPlatforms.ok");
+    assert!(d.dialog_open(), "needs a site");
+    assert_eq!(d.app().session.jobs.len(), jobs0);
+    d.click("exportForPlatforms.cancel");
+    assert!(!d.dialog_open());
+    assert_eq!(filmcraft_ui_egui::panels::menu_dialogs::export_targets(&json!({"x": true, "youtube": true, "tiktok": false}), ""), ["youtube", "x"]);
+    assert_eq!(filmcraft_ui_egui::panels::menu_dialogs::export_targets(&json!({"export_shorts": true}), "export_"), ["shorts"]);
+
+    assert_eq!(d.menu("sequence.writeDescription")["dialog"], "writeDescription");
+    for k in ["title", "summary", "maxSummary", "chapters", "credits", "hashtags", "path", "ok", "cancel"] {
+        let id = format!("writeDescription.{k}");
+        assert!(d.has(&id), "{id}");
+    }
+    let dir = std::env::temp_dir().join(format!("filmcraft-menus-desc-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("description.txt");
+    d.ok("ui.set", json!({"menuDialog": {"path": file.to_string_lossy(), "title": "My video", "chapters": false}}));
+    d.click("writeDescription.ok");
+    assert!(!d.dialog_open(), "{:?}", d.app().ui.status);
+    assert!(std::fs::read_to_string(&file).unwrap().starts_with("My video\n"));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // Auto Edit: the two new check boxes, and the sites that go with Export
+    assert_eq!(d.menu("sequence.autoEdit")["dialog"], "autoEdit");
+    for id in ["autoEdit.description", "autoEdit.export"] {
+        assert!(d.has(id), "{id}");
+    }
+    assert!(!d.has("autoEdit.export_youtube"));
+    // set rather than clicked: the box sits below the fold of the dialog's scroll area
+    d.ok("ui.set", json!({"menuDialog": {"export": true}}));
+    d.frames(2);
+    for id in ["autoEdit.export_youtube", "autoEdit.export_shorts", "autoEdit.export_x"] {
+        assert!(d.has(id), "{id}");
+    }
+    d.click("autoEdit.cancel");
+    let q =
+        filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({"description": true, "export": true, "export_youtube": true, "export_tiktok": true}));
+    assert_eq!((q["description"].clone(), q["export"].clone()), (json!(true), json!(["youtube", "tiktok"])));
+    let q = filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&json!({"export": true}));
+    assert!(q.get("export").is_none() && q.get("description").is_none(), "{q}");
+}
+
+/// Auto Edit "my settings": saving the dialog's fields under a name and choosing it again puts the
+/// same values back; deleting removes it; the end screen check box is a parameter.
+#[test]
+fn auto_edit_saved_settings_round_trip() {
+    let mut d = Driver::new();
+    d.menu("sequence.autoEdit");
+    for id in ["autoEdit.preset", "autoEdit.presetName", "autoEdit.savePreset", "autoEdit.deletePreset", "autoEdit.endScreen"] {
+        assert!(d.has(id), "{id}");
+    }
+    let fields = |d: &mut Driver| d.app().ui.extras.dialog.as_ref().unwrap().params.clone();
+    // saving without a name is refused
+    d.click("autoEdit.savePreset");
+    assert!(!d.app().ui.extras.dialog.as_ref().unwrap().error.is_empty());
+    assert!(d.app().session.auto_edit_presets.user.is_empty());
+
+    d.ok(
+        "ui.set",
+        json!({"menuDialog": {"presetName": "  Cooking weekly ", "style": "cooking", "order": "name", "music": "D:/music", "endScreen": true, "zoomCuts": false,
+                              "hook": true, "hookSeconds": 7.0, "shorts": true, "shortsCount": 2.0, "karaoke": true, "language": "ja", "vertical": "9:16",
+                              "broll": "D:/b roll", "removeSilence": false, "mediaText": "a.mov", "items": [3]}}),
+    );
+    let before = fields(&mut d);
+    d.click("autoEdit.savePreset");
+    assert!(d.app().ui.extras.dialog.as_ref().unwrap().error.is_empty(), "{:?}", d.app().ui.extras.dialog);
+    let saved = d.app().session.auto_edit_presets.find("Cooking weekly").cloned().expect("saved under the trimmed name");
+    assert_eq!(saved.params["style"], "cooking");
+    assert_eq!(saved.params["endScreen"], true);
+    assert_eq!(saved.params["hook"], 7.0);
+    // the footage of this one video is not part of it
+    assert!(saved.params.get("media").is_none() && saved.params.get("items").is_none(), "{}", saved.params);
+    assert_eq!(fields(&mut d)["preset"], "Cooking weekly");
+
+    // other values, then the saved setting chosen again
+    d.ok(
+        "ui.set",
+        json!({"menuDialog": {"preset": "", "presetApplied": "", "style": "game", "order": "captured", "music": "", "endScreen": false, "zoomCuts": true, "hook": false,
+                              "shorts": false, "karaoke": false, "language": "auto", "vertical": "off", "broll": "", "removeSilence": true}}),
+    );
+    d.frames(2);
+    assert_eq!(fields(&mut d)["style"], "game");
+    d.ok("ui.set", json!({"menuDialog": {"preset": "Cooking weekly"}}));
+    d.frames(2);
+    let after = fields(&mut d);
+    for k in [
+        "style",
+        "order",
+        "music",
+        "endScreen",
+        "zoomCuts",
+        "hook",
+        "hookSeconds",
+        "shorts",
+        "shortsCount",
+        "karaoke",
+        "language",
+        "vertical",
+        "broll",
+        "removeSilence",
+    ] {
+        assert_eq!(after[k], before[k], "{k}");
+    }
+    // the footage typed into the dialog stays
+    assert_eq!((after["mediaText"].clone(), after["items"].clone()), (json!("a.mov"), json!([3])));
+    assert_eq!(after["presetName"], "Cooking weekly");
+    // and what the engine would run is what was saved
+    let q = filmcraft_ui_egui::panels::menu_dialogs::auto_edit_params(&after);
+    for k in ["style", "order", "music", "endScreen", "zoomCuts", "hook", "shorts", "karaoke", "language", "vertical", "broll", "removeSilence"] {
+        assert_eq!(q[k], saved.params[k], "{k}: {q}");
+    }
+
+    // delete
+    d.click("autoEdit.deletePreset");
+    assert!(d.app().session.auto_edit_presets.user.is_empty());
+    assert_eq!(fields(&mut d)["preset"], "");
+    d.click("autoEdit.cancel");
+    assert!(!d.dialog_open());
+}
+
+#[test]
+fn auto_edit_fields_are_the_inverse_of_the_parameters() {
+    use filmcraft_ui_egui::panels::menu_dialogs::{auto_edit_fields, auto_edit_params};
+    // every field set to something other than its default survives fields -> params -> fields
+    let fields = json!({
+        "style": "travel", "order": "given", "removeSilence": false, "transcribe": false, "language": "en", "captions": false, "transitions": false, "look": false,
+        "music": "D:/m", "duck": false, "narration": "こんにちは", "vertical": "4:5", "cover": true, "coverTitle": "Title", "zoomCuts": false, "chapters": true,
+        "highlight": true, "highlightSeconds": 60.0, "karaoke": true, "speakerCaptions": false, "hook": true, "hookSeconds": 9.0, "broll": "D:/b",
+        "shorts": true, "shortsCount": 4.0, "thumbnails": true, "thumbnailsCount": 2.0, "endScreen": true, "endScreenOptions": null, "extra": {},
+    });
+    // the fields of retakes, multi-camera, reactions, translation and publishing
+    let more = json!({
+        "retakes": false, "multicam": true, "reactions": true, "sfxFolder": "D:/s", "translate": true, "translateLanguages": "en, ko",
+        "description": true, "export": true, "export_youtube": false, "export_shorts": true, "export_tiktok": true,
+        "export_instagramReels": false, "export_instagramFeed": false, "export_x": false,
+    });
+    let mut fields = fields;
+    fields.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    let params = auto_edit_params(&fields);
+    assert_eq!(auto_edit_fields(&params), fields, "{params}");
+    // the defaults too (an empty setting is the dialog's defaults)
+    let defaults = auto_edit_fields(&json!({}));
+    assert_eq!(defaults["style"], "talk");
+    assert_eq!(
+        (defaults["removeSilence"].clone(), defaults["zoomCuts"].clone(), defaults["endScreen"].clone(), defaults["vertical"].clone()),
+        (json!(true), json!(true), json!(false), json!("off"))
+    );
+    // parameters from the API without a field are kept and passed on again
+    let from_api = json!({"style": "variety", "voice": "alice", "thresholdDb": -35.0, "endScreen": {"seconds": 12, "layout": "oneVideo"}, "highlight": 30});
+    let f = auto_edit_fields(&from_api);
+    assert_eq!(f["extra"], json!({"voice": "alice", "thresholdDb": -35.0}));
+    assert_eq!((f["endScreen"].clone(), f["highlight"].clone(), f["highlightSeconds"].clone()), (json!(true), json!(true), json!(30.0)));
+    let q = auto_edit_params(&f);
+    assert_eq!(q["voice"], "alice");
+    assert_eq!(q["thresholdDb"], -35.0);
+    assert_eq!(q["endScreen"], json!({"seconds": 12, "layout": "oneVideo"}));
+    assert_eq!(q["highlight"], 30.0);
+    // hostile values do not panic
+    for bad in [json!(null), json!(5), json!([1]), json!({"style": 5, "hook": "x", "shorts": f64::MAX, "highlight": -1.0, "vertical": 3, "endScreen": 7})] {
+        let _ = auto_edit_params(&auto_edit_fields(&bad));
+    }
+}

@@ -1,0 +1,28 @@
+{
+  "name": "gpt-sovits",
+  "title": "GPT-SoVITS v2ProPlus",
+  "python": "G:/Gtemp/tts_bench/engines/gpt-sovits/.venv/Scripts/python.exe",
+  "script": "E:/Zfilmcraft_JPN/tools/tts_bench/wrappers/gpt_sovits_tts.py",
+  "cwd": "G:/Gtemp/tts_bench/engines/gpt-sovits/repo",
+  "env": {"HF_HOME": "G:/Gtemp/tts_bench/hf", "PYTHONUTF8": "1"},
+  "capabilities": {"clone": true, "presets": [], "design": false, "instruct": false,
+                   "accentControl": false, "frontEnd": "dictionary", "languages": ["ja"]},
+  "sampleRate": 32000,
+  "measured": {"loadSeconds": 15.4, "vramGb": 2.3, "secondsPerChar": 0.055},
+  "source": {"code": "https://github.com/RVC-Boss/GPT-SoVITS@6d51ffceafbf240145619af4c92408a6e54b7924",
+             "weights": "https://huggingface.co/lj1995/GPT-SoVITS@8f8857563c040d542de108a2c18b0425abd6c9c5"},
+  "licence": {"code": "MIT (LICENSE: 'MIT License, Copyright (c) 2024 RVC-Boss')",
+              "weights": "MIT (model card front matter 'license: mit'; tag license:mit)",
+              "seenAt": ["https://github.com/RVC-Boss/GPT-SoVITS/blob/main/LICENSE",
+                         "https://huggingface.co/lj1995/GPT-SoVITS"]},
+  "watermark": "none (no watermarking code found in the repository)",
+  "changes": [
+    "torch 2.7.1+cu128 / torchaudio 2.7.1+cu128 (repository does not pin torch; torch 2.11 failed because torchaudio.load then needs torchcodec, which has no Windows cu128 wheel)",
+    "Python 3.11.15 venv (uv), requirements.txt minus the '--no-binary=opencc' line; extra-req.txt with --no-deps",
+    "resampy installed (imported by TTS.py but not listed in requirements.txt)",
+    "weights fetched from lj1995/GPT-SoVITS directly (not the XXXXRT mirror used by install.ps1): only v2ProPlus, v4 and the shared encoders",
+    "wrapper forces fast-langdetect's bundled 'lite' model (the 'full' model download host has an expired TLS certificate) and creates GPT_SoVITS/pretrained_models/fast_langdetect",
+    "no source file of the upstream repository was edited (running it rewrote GPT_SoVITS/configs/tts_infer.yaml and built ja_userdic/user.dict)"
+  ],
+  "notes": "Zero-shot only; refAudio must be 3-10 s (wrapper refuses other lengths, --trim-ref optional). No preset voice. --version v2ProPlus|v4|v2Pro|v3|v2 (only v2ProPlus and v4 weights downloaded)."
+}

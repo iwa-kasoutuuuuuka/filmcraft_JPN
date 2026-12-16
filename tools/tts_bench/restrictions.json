@@ -1,0 +1,12 @@
+{
+  "note": "Licence restrictions the bench enforces per engine. An engine descriptor may also carry its own `restrictions` object with the same keys; both are merged (any true wins). Keys: noReference = its output must never be used as reference audio (refAudio) of another engine, nor for training or tuning; noTarget = its output is never the 'right answer' when scoring others (scoring uses only the suites' expected readings); noExport = its audio is left out of anything copied out of the run folder (bench.py export); cpuOnly = runs without the GPU lock; reason = why (shown in errors and in the report).",
+  "engines": {
+    "voicepeak": {
+      "noReference": true,
+      "noTarget": true,
+      "noExport": true,
+      "cpuOnly": true,
+      "reason": "VOICEPEAK EULA 禁止事項 (14) 他の音声合成技術開発の研究への使用、(8) 音声ファイルの素材としての配布、(13) 製品を所有しない他者への提供。利用者の決定: 制限つきで検証（自分で聞き比べ・採点するだけ。参照・学習・調整の目標・正解にしない、外に出さない）。条文は G:/Gtemp/tts_bench/STATUS/voicepeak.md"
+    }
+  }
+}

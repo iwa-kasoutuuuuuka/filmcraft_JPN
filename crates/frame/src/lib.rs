@@ -3,11 +3,15 @@
 //! - [`VideoFrame`]: decoded or rendered pictures. Planar Y'CbCr (8 or 16-bit containers) straight
 //!   from decoders, sRGB-encoded RGBA8 from stills/generators, or linear premultiplied RGBA f32 in the
 //!   compositor. Pixel data is `Arc`-shared so caches, monitors and export share frames for free.
+//!   Hardware decoders can hand out pictures that stay in GPU memory ([`PixelData::Gpu`]): the
+//!   GPU compositor samples them where they are, everything else reads them back
+//!   ([`VideoFrame::cpu`]).
 //! - [`AudioBuffer`]: planar f32 samples.
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
 
-use std::sync::Arc;
+use std::borrow::Cow;
+use std::sync::{Arc, OnceLock};
 
 use filmcraft_color::{ColorInfo, DecodeTable, Matrix, Range, linear_to_srgb_u8, normalize_c, normalize_y, srgb_u8_to_linear_table, to_linear, ycbcr_to_rgb};
 use filmcraft_time::Tick;
@@ -50,6 +54,44 @@ pub enum PixelData {
     Yuv8 { planes: [Arc<Vec<u8>>; 3], chroma: Chroma, alpha: Option<Arc<Vec<u8>>> },
     /// 9–16-bit planar Y'CbCr stored in u16 (`bits` significant bits).
     Yuv16 { planes: [Arc<Vec<u16>>; 3], chroma: Chroma, bits: u32, alpha: Option<Arc<Vec<u16>>> },
+    /// Planar-equivalent Y'CbCr that is still in GPU memory (a hardware decoder's picture).
+    Gpu(GpuPicture),
+}
+
+/// A picture in GPU memory, owned by the platform layer that made it (a hardware decoder). The
+/// GPU compositor imports it through its importer (`filmcraft_gpu::external`); every other
+/// consumer reads it back with [`GpuSurface::download`].
+pub trait GpuSurface: Send + Sync + std::fmt::Debug {
+    /// The picture's planes in system memory ([`PixelData::Yuv8`] / [`PixelData::Yuv16`], the
+    /// software decoder's layout); None when the GPU cannot give them back (lost device). Slow
+    /// (a GPU read-back): [`GpuPicture`] does it at most once.
+    fn download(&self) -> Option<PixelData>;
+    /// For the importer that knows the concrete type.
+    fn as_any(&self) -> &dyn std::any::Any;
+    /// GPU memory the picture holds, in bytes (cache budgets).
+    fn byte_size(&self) -> usize;
+}
+
+/// A GPU-resident picture of a [`VideoFrame`]: the surface, its sampling and bit depth (what the
+/// read-back gives), and the read-back once made.
+#[derive(Clone, Debug)]
+pub struct GpuPicture {
+    pub surface: Arc<dyn GpuSurface>,
+    pub chroma: Chroma,
+    /// Significant bits per sample (8: the read-back is `Yuv8`).
+    pub bits: u32,
+    cpu: Arc<OnceLock<Option<PixelData>>>,
+}
+
+impl GpuPicture {
+    pub fn new(surface: Arc<dyn GpuSurface>, chroma: Chroma, bits: u32) -> Self {
+        Self { surface, chroma, bits, cpu: Arc::new(OnceLock::new()) }
+    }
+
+    /// The planes in system memory, read back on first use (None: the GPU could not give them).
+    pub fn cpu(&self) -> Option<&PixelData> {
+        self.cpu.get_or_init(|| self.surface.download().filter(|d| !matches!(d, PixelData::Gpu(_)))).as_ref()
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -87,7 +129,27 @@ impl VideoFrame {
             PixelData::RgbaF32(_) => "RGBA 32-bit float".into(),
             PixelData::Yuv8 { chroma, .. } => format!("YUV {} 8-bit", chroma.label()),
             PixelData::Yuv16 { chroma, bits, .. } => format!("YUV {} {bits}-bit", chroma.label()),
+            PixelData::Gpu(g) => format!("YUV {} {}-bit (GPU)", g.chroma.label(), g.bits),
         }
+    }
+
+    /// The frame with its pixels in system memory: itself, or a GPU picture read back (black
+    /// when the read-back fails, so a lost device never takes a consumer down).
+    pub fn cpu(&self) -> Cow<'_, VideoFrame> {
+        let PixelData::Gpu(g) = &self.data else { return Cow::Borrowed(self) };
+        let data = match g.cpu() {
+            Some(d) => d.clone(),
+            None => {
+                log::warn!("a GPU picture could not be read back; showing black");
+                black_yuv(self.width, self.height, g.chroma, g.bits, self.color.range)
+            }
+        };
+        Cow::Owned(VideoFrame { data, ..self.clone() })
+    }
+
+    /// Whether the pixels are in GPU memory ([`PixelData::Gpu`]).
+    pub fn is_gpu(&self) -> bool {
+        matches!(self.data, PixelData::Gpu(_))
     }
 
     /// Approximate memory footprint in bytes (for caches).
@@ -97,6 +159,7 @@ impl VideoFrame {
             PixelData::RgbaF32(d) => d.len() * 4,
             PixelData::Yuv8 { planes, alpha, .. } => planes.iter().map(|p| p.len()).sum::<usize>() + alpha.as_ref().map_or(0, |a| a.len()),
             PixelData::Yuv16 { planes, alpha, .. } => (planes.iter().map(|p| p.len()).sum::<usize>() + alpha.as_ref().map_or(0, |a| a.len())) * 2,
+            PixelData::Gpu(g) => g.surface.byte_size(),
         }
     }
 
@@ -140,7 +203,8 @@ impl VideoFrame {
                     alpha: alpha.as_ref().map(|a| Arc::new(box_plane(a, w, h, ow, oh, n))),
                 }
             }
-            PixelData::Rgba8(_) | PixelData::RgbaF32(_) => return None,
+            // (a GPU picture is drawn at its size: reading it back to shrink it costs more)
+            PixelData::Rgba8(_) | PixelData::RgbaF32(_) | PixelData::Gpu(_) => return None,
         };
         Some(VideoFrame { width: ow as u32, height: oh as u32, data, color: self.color, par: self.par, pts: self.pts })
     }
@@ -153,6 +217,9 @@ impl VideoFrame {
         let q = quarter_turns % 4;
         if q == 0 {
             return self.clone();
+        }
+        if self.is_gpu() {
+            return self.cpu().rotated(q);
         }
         let (w, h) = (self.width as usize, self.height as usize);
         let data = match &self.data {
@@ -175,6 +242,8 @@ impl VideoFrame {
                     alpha: alpha.as_ref().map(|a| Arc::new(rotate_plane(a, w, h, 1, q))),
                 }
             }
+            // (read back above)
+            PixelData::Gpu(g) => PixelData::Gpu(g.clone()),
         };
         let (width, height, par) = if q % 2 == 1 { (self.height, self.width, (self.par.1, self.par.0)) } else { (self.width, self.height, self.par) };
         VideoFrame { width, height, data, color: self.color, par, pts: self.pts }
@@ -196,6 +265,9 @@ impl VideoFrame {
     /// `decode` (a colour-managed curve: log, PQ, HLG scene light…) instead of the frame's
     /// transfer. Float frames are already linear and ignore it.
     pub fn to_linear_f32_decimated_with(&self, n: usize, decode: Option<&DecodeTable>) -> (usize, usize, Vec<f32>) {
+        if self.is_gpu() {
+            return self.cpu().to_linear_f32_decimated_with(n, decode);
+        }
         let n = n.max(1);
         let (w, h) = (self.width as usize, self.height as usize);
         let (ow, oh) = ((w / n).max(1), (h / n).max(1));
@@ -330,12 +402,17 @@ impl VideoFrame {
                     }
                 });
             }
+            // (read back above)
+            PixelData::Gpu(_) => {}
         }
         (ow, oh, out)
     }
 
     /// Convert to straight-alpha sRGB RGBA8 for display (fast paths for 8-bit sources).
     pub fn to_rgba8(&self) -> Vec<u8> {
+        if self.is_gpu() {
+            return self.cpu().to_rgba8();
+        }
         let (w, h) = (self.width as usize, self.height as usize);
         match &self.data {
             PixelData::Rgba8(d) => d.as_ref().clone(),
@@ -385,8 +462,27 @@ impl VideoFrame {
     pub fn luma8(&self) -> Vec<u8> {
         match &self.data {
             PixelData::Yuv8 { planes, .. } => planes[0].as_ref().clone(),
+            PixelData::Gpu(_) => self.cpu().luma8(),
             _ => self.to_rgba8().as_chunks::<4>().0.iter().map(|p| (0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32) as u8).collect(),
         }
+    }
+}
+
+/// Black planar Y'CbCr of a size (what a GPU picture that cannot be read back shows).
+fn black_yuv(width: u32, height: u32, chroma: Chroma, bits: u32, range: Range) -> PixelData {
+    let (w, h) = (width as usize, height as usize);
+    let (sx, sy) = chroma.shifts();
+    let c = w.div_ceil(1 << sx).saturating_mul(h.div_ceil(1 << sy));
+    let bits = bits.clamp(8, 16);
+    let y0 = match range {
+        Range::Limited => 16u32 << (bits - 8),
+        Range::Full => 0,
+    };
+    let c0 = 1u32 << (bits - 1);
+    if bits == 8 {
+        PixelData::Yuv8 { planes: [Arc::new(vec![y0 as u8; w * h]), Arc::new(vec![c0 as u8; c]), Arc::new(vec![c0 as u8; c])], chroma, alpha: None }
+    } else {
+        PixelData::Yuv16 { planes: [Arc::new(vec![y0 as u16; w * h]), Arc::new(vec![c0 as u16; c]), Arc::new(vec![c0 as u16; c])], chroma, bits, alpha: None }
     }
 }
 
@@ -628,5 +724,69 @@ mod tests {
         a.mix_from(&b, &[1.0, 0.5]);
         assert_eq!(a.channels[1][0], 0.25);
         assert_eq!(a.interleaved()[..2], [0.5, 0.25]);
+    }
+
+    /// A GPU picture whose read-back is a fixed planar frame (or fails), counting read-backs.
+    #[derive(Debug)]
+    struct FakeSurface {
+        planes: Option<PixelData>,
+        downloads: std::sync::atomic::AtomicUsize,
+    }
+
+    impl GpuSurface for FakeSurface {
+        fn download(&self) -> Option<PixelData> {
+            self.downloads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.planes.clone()
+        }
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+        fn byte_size(&self) -> usize {
+            6
+        }
+    }
+
+    fn gpu_frame(planes: Option<PixelData>) -> (VideoFrame, Arc<FakeSurface>) {
+        let s = Arc::new(FakeSurface { planes, downloads: Default::default() });
+        let f = VideoFrame {
+            width: 2,
+            height: 2,
+            data: PixelData::Gpu(GpuPicture::new(s.clone(), Chroma::C420, 8)),
+            color: ColorInfo::REC709,
+            par: (1, 1),
+            pts: Tick::ZERO,
+        };
+        (f, s)
+    }
+
+    #[test]
+    fn gpu_pictures_read_back_once_for_cpu_consumers() {
+        let yuv = PixelData::Yuv8 { planes: [Arc::new(vec![235, 16, 126, 81]), Arc::new(vec![128]), Arc::new(vec![128])], chroma: Chroma::C420, alpha: None };
+        let (f, s) = gpu_frame(Some(yuv.clone()));
+        let cpu = VideoFrame { data: yuv, ..f.clone() };
+        assert!(f.is_gpu() && !cpu.is_gpu());
+        assert_eq!(f.format_label(), "YUV 4:2:0 8-bit (GPU)");
+        assert_eq!(f.byte_size(), 6);
+        assert!(f.box_decimated(2).is_none(), "drawn at its own size");
+        assert_eq!(f.to_rgba8(), cpu.to_rgba8());
+        assert_eq!(f.to_linear_f32(), cpu.to_linear_f32());
+        assert_eq!(f.luma8(), cpu.luma8());
+        assert_eq!(f.rotated(1).to_rgba8(), cpu.rotated(1).to_rgba8());
+        assert!(!f.rotated(1).is_gpu());
+        // clones share the read-back
+        let _ = f.clone().cpu();
+        assert_eq!(s.downloads.load(std::sync::atomic::Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn a_gpu_picture_that_cannot_be_read_back_is_black() {
+        let (f, _) = gpu_frame(None);
+        let c = f.cpu();
+        assert!(!c.is_gpu());
+        assert_eq!(c.to_rgba8(), [0, 0, 0, 255].repeat(4));
+        // a surface that "reads back" as another GPU picture is refused, not looped on
+        let (inner, _) = gpu_frame(None);
+        let (f, _) = gpu_frame(Some(inner.data));
+        assert_eq!(f.to_rgba8(), [0, 0, 0, 255].repeat(4));
     }
 }

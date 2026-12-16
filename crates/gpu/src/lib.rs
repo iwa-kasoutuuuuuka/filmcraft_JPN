@@ -24,6 +24,10 @@
 //! YUV such as ProRes) are converted to half floats by [`prepare`], which frame workers run off the
 //! UI thread; [`GpuCompositor::composite_prepared`] then only copies bytes into textures.
 //!
+//! Pictures a hardware decoder left in GPU memory ([`PixelData::Gpu`]) are not uploaded at all:
+//! the platform's [`external::Importer`] opens them on this device and the shader samples their
+//! two planes (NV12 / P010) where they are.
+//!
 //! The CPU plan executor (`filmcraft_render::plan::execute_cpu`) is the oracle; tests compare.
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
@@ -38,6 +42,7 @@ use filmcraft_frame::{Chroma, PixelData, VideoFrame};
 use filmcraft_render::Blend;
 use filmcraft_render::plan::{FramePlan, PlanLayer};
 
+pub mod external;
 pub mod fx;
 pub mod lut;
 pub mod mask;
@@ -240,7 +245,7 @@ pub fn prepare_frame(f: &VideoFrame) -> Option<Prepared> {
     match &f.data {
         PixelData::RgbaF32(d) => Some(Prepared { planes: vec![f32_to_f16_bytes(d)] }),
         PixelData::Yuv16 { planes, bits, .. } => Some(Prepared { planes: planes.iter().map(|p| codes_to_f16_bytes(p, *bits)).collect() }),
-        PixelData::Rgba8(_) | PixelData::Yuv8 { .. } => None,
+        PixelData::Rgba8(_) | PixelData::Yuv8 { .. } | PixelData::Gpu(_) => None,
     }
 }
 
@@ -472,6 +477,7 @@ impl GpuCompositor {
             PixelData::RgbaF32(d) => Arc::as_ptr(d) as *const u8 as usize,
             PixelData::Yuv8 { planes, .. } => Arc::as_ptr(&planes[0]) as *const u8 as usize,
             PixelData::Yuv16 { planes, .. } => Arc::as_ptr(&planes[0]) as *const u8 as usize,
+            PixelData::Gpu(g) => Arc::as_ptr(&g.surface) as *const u8 as usize,
         };
         let key = (id, f.width, f.height);
         self.clock += 1;
@@ -482,6 +488,26 @@ impl GpuCompositor {
         let (w, h) = (f.width, f.height);
         let d0 = self.dummy.clone();
         let dummy = || d0.clone();
+        if let PixelData::Gpu(g) = &f.data {
+            match self.import(g, w, h) {
+                Some((views, code_scale)) => {
+                    let up = Uploaded {
+                        views,
+                        planes: Vec::new(),
+                        kind: 3,
+                        code_scale,
+                        chroma: (w.div_ceil(2), h.div_ceil(2)),
+                        last_used: self.clock,
+                        _pixels: f.data.clone(),
+                    };
+                    self.uploads.insert(key, up);
+                    self.evict();
+                    return key;
+                }
+                // not openable here: read it back (once; the read-back is kept with the picture)
+                None => return self.upload(&f.cpu(), prep),
+            }
+        }
         let up = match &f.data {
             PixelData::Rgba8(d) => {
                 let p0 = self.plane_texture(w, h, wgpu::TextureFormat::Rgba8UnormSrgb, d, 4);
@@ -559,8 +585,35 @@ impl GpuCompositor {
                     _pixels: f.data.clone(),
                 }
             }
+            // (imported above)
+            PixelData::Gpu(_) => return key,
         };
         self.uploads.insert(key, up);
+        self.evict();
+        key
+    }
+
+    /// A GPU-resident 4:2:0 picture opened on this device through the platform's importer: its
+    /// views (luma, chroma, chroma) and code scale. None when there is no importer or it declines
+    /// (another device, an unsupported format, a texture of the wrong size).
+    fn import(&self, g: &filmcraft_frame::GpuPicture, w: u32, h: u32) -> Option<([wgpu::TextureView; 3], f32)> {
+        if g.chroma != Chroma::C420 {
+            return None;
+        }
+        let im = external::importer()?.import(&self.device, g.surface.as_ref())?;
+        if (im.texture.width(), im.texture.height()) != (w, h) || !im.texture.usage().contains(wgpu::TextureUsages::TEXTURE_BINDING) {
+            log::warn!("imported picture is {}x{}, the frame {w}x{h}: reading it back", im.texture.width(), im.texture.height());
+            return None;
+        }
+        let plane = |aspect, format| im.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(format), aspect, ..Default::default() });
+        let y = plane(wgpu::TextureAspect::Plane0, im.luma);
+        let c = plane(wgpu::TextureAspect::Plane1, im.chroma);
+        Some(([y, c.clone(), c], im.code_scale))
+    }
+
+    /// Drop the least recently used uploads beyond the cache size (never those of the frame being
+    /// built), recycling their textures.
+    fn evict(&mut self) {
         // keep the most recent uploads (enough for several stacked layers + playback lookahead)
         if self.uploads.len() > 24 {
             let mut v: Vec<(u64, (usize, u32, u32))> =
@@ -578,7 +631,6 @@ impl GpuCompositor {
                 }
             }
         }
-        key
     }
 
     /// The source description of an uploaded frame.
@@ -596,11 +648,12 @@ impl GpuCompositor {
         let (kr, kb) = src.color.matrix.kr_kb();
         // code levels 2^bits (8-bit planes load as code / 255, deeper ones as code / 2^bits) and
         // the normalisation of `normalize_y` / `normalize_c`
-        let levels = if src.code_scale <= 255.5 { 256.0 } else { src.code_scale };
+        // (P010's planes load as code·64 / 65535: their scale is 65535 / 64, their levels 1024)
+        let levels = if src.code_scale <= 255.5 { 256.0 } else { src.code_scale.round() };
         let bits_scale = levels / 256.0; // code units relative to 8-bit
         let (yo, ys, co, cs) = match (src.color.range, src.kind) {
-            (Range::Limited, 2) => (16.0 * bits_scale, 219.0 * bits_scale, 128.0 * bits_scale, 224.0 * bits_scale),
-            (Range::Full, 2) => (0.0, levels - 1.0, levels / 2.0, levels - 1.0),
+            (Range::Limited, 2 | 3) => (16.0 * bits_scale, 219.0 * bits_scale, 128.0 * bits_scale, 224.0 * bits_scale),
+            (Range::Full, 2 | 3) => (0.0, levels - 1.0, levels / 2.0, levels - 1.0),
             _ => (0.0, 1.0, 0.0, 1.0),
         };
         let transfer = match src.color.transfer {
@@ -1110,6 +1163,8 @@ fn quad_bounds(l: &PlanLayer, w: u32, h: u32) -> Option<(u32, u32, u32, u32)> {
 
 #[cfg(test)]
 mod blend_tests;
+#[cfg(test)]
+mod external_tests;
 #[cfg(test)]
 mod fx_tests;
 #[cfg(test)]

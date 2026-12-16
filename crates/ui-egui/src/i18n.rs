@@ -345,6 +345,22 @@ fn tr_ja(s: &str) -> &str {
         "Make Vertical Version…" => "縦型バージョンを作成…",
         "Make Vertical Version" => "縦型バージョンを作成",
         "Make Short Video…" => "ショート動画を作成…",
+        "Auto Edit…" => "自動編集…",
+        "Add End Screen" => "終了画面を追加",
+        "Make Cover Image…" => "カバー画像を作成…",
+        "Zoom Jump Cuts…" => "ジャンプカットをズーム…",
+        "Add Chapters Automatically…" => "チャプターを自動で追加…",
+        "Make Highlight Short…" => "見どころショートを作成…",
+        "Make Several Shorts…" => "ショートをまとめて作成…",
+        "Add Opening Hook…" => "冒頭フックを追加…",
+        "Add B-roll Automatically…" => "B ロールを自動で追加…",
+        "Add Reaction Effects…" => "リアクション演出を追加…",
+        "Make Thumbnail Candidates…" => "サムネイル候補を作成…",
+        "Export for Platforms…" => "各サイト向けに書き出す…",
+        "Write Video Description…" => "動画の説明文を作成…",
+        "Caption Colours by Speaker…" => "話者ごとに字幕の色を分ける…",
+        "Auto Edit Styles" => "自動編集のスタイル",
+        "Capture Times" => "撮影日時",
         "Make Short Video" => "ショート動画を作成",
         "Copy YouTube Chapters" => "YouTube 用チャプターをコピー",
         "Add Beat Markers" => "ビートにマーカーを追加",
@@ -1665,6 +1681,14 @@ fn tr_settings_ja(s: &str) -> &str {
         "Auto" => "自動",
         "On" => "オン",
         "Off" => "オフ",
+        // --- Media Analysis ▸ Caption translation ---
+        "Caption translation" => "字幕の翻訳",
+        "Translation engine" => "翻訳エンジン",
+        "LibreTranslate address" => "LibreTranslate のアドレス",
+        "Ollama address" => "Ollama のアドレス",
+        "OpenAI-compatible server address" => "OpenAI 互換サーバーのアドレス",
+        "Translation model" => "翻訳モデル",
+        "OpenAI-compatible server (LM Studio…)" => "OpenAI 互換サーバー（LM Studio など）",
         _ => tr_ja(s),
     }
 }
@@ -1833,6 +1857,176 @@ fn tr_ui_ja(s: &str) -> &str {
         "A vertical version with the silences removed and captions; the original is not changed." => {
             "無音を詰めて字幕を付けた縦型バージョンを作ります。元のシーケンスは変更しません。"
         }
+        "Auto Edit" => "自動編集",
+        "Make Cover Image" => "カバー画像を作成",
+        "Footage" => "素材",
+        "Video files, one per line:" => "動画ファイル（1 行に 1 つ）:",
+        "Add Files…" => "ファイルを追加…",
+        "Browse…" => "参照…",
+        "Order:" => "並び順:",
+        "Shooting time" => "撮影日時",
+        "File name" => "ファイル名",
+        "As listed" => "リストの順",
+        "Talk / Vlog" => "トーク / Vlog",
+        "Gaming" => "ゲーム実況",
+        "Variety" => "バラエティ",
+        "Cooking" => "料理",
+        "Travel" => "旅行",
+        "Unboxing / Review" => "開封 / レビュー",
+        "Cut pauses (jump cuts)" => "間をカットする（ジャンプカット）",
+        "Transcribe the speech" => "音声を文字起こしする",
+        "Add captions" => "字幕を付ける",
+        "Transitions between clips" => "クリップの間にトランジション",
+        "Colour look of the style" => "スタイルのカラールック",
+        "Background music (file or folder):" => "BGM（ファイルまたはフォルダー）:",
+        "Lower the music under the voice" => "声の間は BGM を下げる",
+        "Narration text (AI voice):" => "ナレーション原稿（AI 音声）:",
+        "Short video:" => "ショート動画:",
+        "Make a cover image" => "カバー画像を作る",
+        "Add an end screen" => "終了画面を追加",
+        "Saved settings:" => "保存した設定:",
+        "(none)" => "（なし）",
+        "Setting name:" => "設定の名前:",
+        "Save Settings…" => "設定を保存…",
+        "Cover title:" => "カバーのタイトル:",
+        "Push in on jump cuts (talk styles)" => "ジャンプカットでズームする（トーク系スタイル）",
+        "Add chapter markers (YouTube chapters)" => "チャプターマーカーを付ける（YouTube チャプター）",
+        "Make a highlight short" => "見どころショートを作る",
+        "Highlight length:" => "見どころの長さ:",
+        "Zoom Jump Cuts" => "ジャンプカットをズーム",
+        "Add Chapters Automatically" => "チャプターを自動で追加",
+        "Make Highlight Short" => "見どころショートを作成",
+        "Make Several Shorts" => "ショートをまとめて作成",
+        "Add Opening Hook" => "冒頭フックを追加",
+        "Add B-roll Automatically" => "B ロールを自動で追加",
+        "Add Reaction Effects" => "リアクション演出を追加",
+        "Sound effect" => "効果音",
+        "Punch-in zoom" => "パンチインズーム",
+        "Zoom to:" => "ズーム倍率:",
+        "Emphasized caption" => "強調字幕",
+        "Sound effects (folder):" => "効果音（フォルダー）:",
+        "Reaction effects (sound effects, zoom, emphasized captions)" => "リアクション演出（効果音・ズーム・強調字幕）",
+        "Where somebody shouts or laughs (loud bursts, exclamations in the transcript): a sound, a quick zoom and a bigger caption. Without a folder the sounds are made by the editor." => {
+            "叫び声や笑い声（大きな音の山、文字起こしの感嘆語）の場所に、効果音・素早いズーム・大きな字幕を付けます。フォルダーを指定しない場合は、効果音をエディター内で作ります。"
+        }
+        "Make Thumbnail Candidates" => "サムネイル候補を作成",
+        "Caption Colours by Speaker" => "話者ごとに字幕の色を分ける",
+        "Light up the spoken word (karaoke captions)" => "しゃべっている単語を光らせる（カラオケ字幕）",
+        "Cut retakes (a phrase said again; the last take stays)" => "言い直し・取り直しをカット（最後のテイクを残す）",
+        "The media are several cameras recorded at the same time" => "素材は同時に撮った複数カメラ",
+        "A colour and side for each speaker" => "話者ごとに色と左右を分ける",
+        "Opening hook (the best moment first)" => "冒頭フック（いちばんの見どころを最初に）",
+        "Hook length:" => "フックの長さ:",
+        "B-roll (folder):" => "B ロール（フォルダー）:",
+        "Make several shorts" => "ショートをまとめて作る",
+        "How many:" => "本数:",
+        "Thumbnail candidates" => "サムネイル候補",
+        "Export for Platforms" => "各サイト向けに書き出す",
+        "Write Video Description" => "動画の説明文を作成",
+        "Write the video description text" => "動画の説明文を書き出す",
+        "Export for each site" => "各サイト向けに書き出す",
+        "YouTube" => "YouTube",
+        "YouTube Shorts" => "YouTube ショート",
+        "TikTok" => "TikTok",
+        "Instagram Reels" => "Instagram リール",
+        "Instagram Feed (4:5)" => "Instagram フィード（4:5）",
+        "X (Twitter)" => "X（Twitter）",
+        "Folder:" => "フォルダー:",
+        "Also make thumbnail candidates (YouTube)" => "サムネイル候補も作る（YouTube）",
+        "Tick at least one site." => "書き出すサイトを 1 つ以上選んでください。",
+        "Summary of what is said" => "話した内容の要約",
+        "Summary lines:" => "要約の行数:",
+        "Chapters (0:00 list)" => "チャプター（0:00 の一覧）",
+        "Music credits" => "使用音源のクレジット",
+        "Hashtags" => "ハッシュタグ",
+        "Save to (file):" => "保存先（ファイル）:",
+        "One file per site, each in its own shape, size and loudness (-14 LUFS). The vertical version is made from this sequence once. Without a folder, files go next to the project." => {
+            "サイトごとに 1 ファイル、それぞれの縦横比・サイズ・音量（-14 LUFS）で書き出します。縦長版はこのシーケンスから 1 度だけ作ります。フォルダー未指定ならプロジェクトの隣に保存します。"
+        }
+        "A text file for the description box. The summary picks sentences from the transcript; nothing is generated. Without a path it is saved next to the project." => {
+            "説明欄に貼るテキストファイルです。要約は文字起こしから文を選ぶだけで、文章は生成しません。保存先未指定ならプロジェクトの隣に保存します。"
+        }
+        "The liveliest parts that do not overlap, each as a new sequence of its own; the original is not changed." => {
+            "重ならない盛り上がり部分を、それぞれ新しいシーケンスにします。元のシーケンスは変更しません。"
+        }
+        "A copy of the liveliest moment goes at the very start, as a teaser; everything else moves later." => {
+            "いちばん盛り上がる場面のコピーを予告として先頭に置きます。それ以外は後ろにずれます。"
+        }
+        "Each clip:" => "1 本の長さ:",
+        "About every:" => "間隔（目安）:",
+        "Where the file name is said" => "ファイル名の言葉が出てくる所に置く",
+        "Cutaway clips go on a free video track above the talk, picture only; the Project panel selection is used when no folder is given." => {
+            "B ロールを、しゃべりの上の空いたビデオトラックに映像だけで置きます。フォルダーを指定しないときは、プロジェクトパネルで選んだクリップを使います。"
+        }
+        "Title colour:" => "タイトルの色:",
+        "The most striking frames that are not near each other, each as a PNG next to the project." => {
+            "互いに離れた、映えるフレームを選び、それぞれプロジェクトの隣に PNG で書き出します。"
+        }
+        "A colour for each speaker" => "話者ごとに色を分ける",
+        "First speaker left, second right" => "1 人目を左、2 人目を右に置く",
+        // --- Translate Captions / Export All Captions ---
+        "Translate Captions…" => "字幕を翻訳…",
+        "Translate Captions" => "字幕を翻訳",
+        "Translate" => "翻訳",
+        "Export All Captions…" => "すべての字幕を書き出す…",
+        "Export All Captions" => "すべての字幕を書き出す",
+        "Caption Translation Source" => "字幕の翻訳元",
+        "Translate into:" => "翻訳先の言語:",
+        "Engine:" => "エンジン:",
+        "Server address:" => "サーバーのアドレス:",
+        "Model:" => "モデル:",
+        "Chinese (Simplified)" => "中国語（簡体字）",
+        "Chinese (Traditional)" => "中国語（繁体字）",
+        "Indonesian" => "インドネシア語",
+        "Thai" => "タイ語",
+        "Vietnamese" => "ベトナム語",
+        "OpenAI-compatible server" => "OpenAI 互換サーバー",
+        "Speech model (English only)" => "音声モデル（英語のみ）",
+        "Break the lines for the language" => "言語に合わせて改行する",
+        "Characters per line:" => "1 行の文字数:",
+        "The first caption track is translated into a new caption track with the same timings and style. Leave the address empty to use Settings ▸ Media Analysis." => {
+            "先頭の字幕トラックを、同じタイミングとスタイルの新しい字幕トラックに翻訳します。アドレスを空にすると、設定 ▸ メディア分析の値を使います。"
+        }
+        "SubRip (.srt)" => "SubRip（.srt）",
+        "WebVTT (.vtt)" => "WebVTT（.vtt）",
+        "One file per caption track, named after the sequence and the track's language, for uploading subtitles in several languages." => {
+            "字幕トラックごとに 1 ファイルを、シーケンス名とトラックの言語名で書き出します。多言語の字幕をアップロードするときに使います。"
+        }
+        "Translate the captions" => "字幕を翻訳する",
+        "Languages (e.g. en, ko):" => "言語（例: en, ko）:",
+        "Caption translation" => "字幕の翻訳",
+        "Translation engine" => "翻訳エンジン",
+        "LibreTranslate address" => "LibreTranslate のアドレス",
+        "Ollama address" => "Ollama のアドレス",
+        "OpenAI-compatible server address" => "OpenAI 互換サーバーのアドレス",
+        "Translation model" => "翻訳モデル",
+        "OpenAI-compatible server (LM Studio…)" => "OpenAI 互換サーバー（LM Studio など）",
+        "For every caption track of the sequence; the speakers come from the transcript." => {
+            "シーケンスのすべての字幕トラックに適用します。話者は文字起こしから取ります。"
+        }
+        "Push-in scale:" => "ズームの拡大率:",
+        "Every other piece of a run of jump cuts on V1 is pushed in, so the cuts read as a change of framing." => {
+            "V1 のジャンプカットで、1 つおきのカットを少し拡大します。カットが画角の切り替えに見えるようになります。"
+        }
+        "Shortest chapter:" => "最短のチャプター:",
+        "Replace the chapter markers there are" => "今あるチャプターマーカーを置き換える",
+        "Chapter markers where the footage changes (and at pauses in one long take), titled from the transcript or the clip name." => {
+            "素材が切り替わる所（長回し 1 本なら間の所）にチャプターマーカーを打ちます。タイトルは文字起こしかクリップ名から付けます。"
+        }
+        "Length:" => "長さ:",
+        "As the sequence" => "シーケンスと同じ",
+        "The liveliest part of the sequence (loud, talkative, moving) as a new sequence; the original is not changed." => {
+            "シーケンスでいちばん盛り上がる部分（音が大きい・よくしゃべる・動きがある）を新しいシーケンスにします。元のシーケンスは変更しません。"
+        }
+        "Add" => "追加",
+        "Makes a new sequence from your footage. Everything stays editable on the timeline; one undo removes it. Steps that cannot run (no speech model, no music) are skipped." => {
+            "素材から新しいシーケンスを作ります。結果はすべてタイムライン上で編集でき、1 回の取り消しで元に戻せます。実行できない手順（音声認識モデルや BGM がない等）は飛ばします。"
+        }
+        "Title:" => "タイトル:",
+        "Frames to compare:" => "比べるフレーム数:",
+        "The most striking frame of the sequence is exported as a PNG next to the project." => {
+            "シーケンスでいちばん映えるフレームを、プロジェクトの隣に PNG で書き出します。"
+        }
         "Create" => "作成",
         "Quieter than:" => "次より小さい音量:",
         "Shortest shot:" => "最短のカット:",
@@ -1985,6 +2179,28 @@ fn tr_ui_ja(s: &str) -> &str {
         "Hold Filters" => "フィルターを保持",
         "Reverse Field Dominance" => "フィールドの優先順位を反転",
         "Always Deinterlace" => "常にインターレースを解除",
+        "No Fields (Progressive Scan)" => "フィールドなし(プログレッシブスキャン)",
+        "Upper Field First" => "上位フィールド優先",
+        "Lower Field First" => "下位フィールド優先",
+        "Auto (file metadata, else measured from the pictures)" => "自動(ファイルのメタデータ、無ければ映像から判定)",
+        "Detect from Pictures" => "映像から判定",
+        "Detect Field Order" => "フィールドオーダーを判定",
+        "VHS Repair" => "VHS 修復",
+        "Analyze VHS Capture" => "VHS キャプチャを解析",
+        "Repair this capture" => "このキャプチャを修復",
+        "Head-switching lines (bottom):" => "ヘッド切替ノイズの行数(下端):",
+        "Fill with black" => "黒で埋める",
+        "Repeat the last clean line" => "最後のきれいな行を繰り返す",
+        "Chroma delay (pixels):" => "色ずれ(画素):",
+        "Black level:" => "黒レベル:",
+        "White level:" => "白レベル:",
+        "Analyze Pictures" => "映像を解析",
+        "Chroma bleed (pixels):" => "色にじみ(画素):",
+        "Noise reduction:" => "ノイズ除去:",
+        "Straighten line jitter" => "横揺れを補正",
+        "Fill dropouts" => "ドロップアウトを埋める",
+        "Remove dot crawl" => "ドットクロールを消す",
+        "Even out flicker" => "ちらつきを抑える",
         "Flicker Removal" => "フリッカー除去",
         "Use file metadata" => "ファイルのメタデータを使用",
         "All Empty Tracks" => "空のトラックすべて",
@@ -2468,7 +2684,7 @@ mod tests {
                 || s.ends_with(" fps")
                 || s.contains("% HLG")
                 || ["+ Cmd", "+ Opt", "Dynamic Link", "Whisper"].iter().any(|k| s.starts_with(k))
-                || ["AivisSpeech", "VOICEVOX"].contains(&s)
+                || ["AivisSpeech", "VOICEVOX", "LibreTranslate", "Ollama"].contains(&s)
         };
         let mut missing: Vec<&str> = words.into_iter().filter(|w| !kept(w) && tr_settings_ja(w).is_ascii()).collect();
         missing.sort_unstable();

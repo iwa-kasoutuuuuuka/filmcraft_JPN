@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FilmCraft 使い方ガイド</title>
+<style>
+  :root { --bg:#fff; --fg:#1d1d22; --sub:#5d5d68; --line:#e2e2e8; --card:#f6f6f9; --accent:#6a3fd6; --code:#efeef5; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#17171b; --fg:#e8e8ee; --sub:#a3a3b0; --line:#2e2e36; --card:#1f1f25; --accent:#a989ff; --code:#27272f; }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.75 system-ui, "Yu Gothic UI", "Hiragino Sans", "Noto Sans JP", sans-serif; }
+  a { color:var(--accent); }
+  .wrap { display:grid; grid-template-columns:260px minmax(0,1fr); }
+  nav { position:sticky; top:0; height:100vh; overflow:auto; border-right:1px solid var(--line); padding:16px; font-size:14px; }
+  nav b { display:block; margin:14px 0 2px; font-size:12px; color:var(--sub); }
+  nav a { display:block; text-decoration:none; padding:1px 0; }
+  #q { width:100%; padding:7px 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--fg); font:inherit; }
+  main { padding:24px clamp(16px,4vw,56px) 80px; max-width:980px; }
+  h1 { margin:0 0 4px; font-size:28px; }
+  section { border-top:1px solid var(--line); padding-top:12px; margin-top:32px; scroll-margin-top:8px; }
+  h2 { font-size:21px; margin:8px 0; }
+  h3 { font-size:17px; margin:18px 0 6px; }
+  code { background:var(--code); padding:1px 5px; border-radius:4px; font-family:Consolas, "SF Mono", monospace; font-size:.9em; }
+  pre { background:var(--code); padding:12px 14px; border-radius:8px; overflow-x:auto; }
+  pre code { background:none; padding:0; }
+  kbd { border:1px solid var(--line); border-bottom-width:2px; border-radius:5px; padding:0 6px; font-size:.85em; background:var(--card); }
+  .menu { font-weight:600; }
+  .table { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; font-size:15px; }
+  th, td { border:1px solid var(--line); padding:6px 10px; text-align:left; vertical-align:top; }
+  th { background:var(--card); }
+  .tip { background:var(--card); border-left:4px solid var(--accent); padding:8px 14px; border-radius:0 8px 8px 0; }
+  img { max-width:100%; border-radius:8px; border:1px solid var(--line); }
+  .cmd { color:var(--sub); font-size:13px; }
+  #none { display:none; color:var(--sub); }
+  @media (max-width: 760px) { .wrap { display:block; } nav { position:static; height:auto; border-right:0; border-bottom:1px solid var(--line); } }
+  @media print { nav { display:none; } .wrap { display:block; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav aria-label="目次">
+  <input id="q" type="search" placeholder="機能を検索（例: 字幕）" aria-label="機能を検索">
+  <b>はじめに</b>
+  <a href="#start">起動と画面構成</a>
+  <a href="#import">素材の読み込み</a>
+  <a href="#edit">カット編集とトリミング</a>
+  <b>画と音</b>
+  <a href="#effects">エフェクトとトランジション</a>
+  <a href="#color">カラー補正</a>
+  <a href="#graphics">テロップ・図形・テンプレート</a>
+  <a href="#chart">アニメーションチャート</a>
+  <a href="#audio">音声の調整</a>
+  <a href="#monitor">モニターの表示</a>
+  <b>ことばを扱う</b>
+  <a href="#transcript">文字起こしと台本編集</a>
+  <a href="#captions">字幕と翻訳</a>
+  <a href="#narration">ナレーション（読み上げ）</a>
+  <a href="#anime">台本からアニメ</a>
+  <b>自動化・効率化</b>
+  <a href="#autoedit">自動編集</a>
+  <a href="#shorts">ショート・縦型動画</a>
+  <a href="#multicam">マルチカメラ</a>
+  <a href="#tools">モザイク・ビート・チャプター</a>
+  <a href="#vhs">VHS 映像の修復</a>
+  <b>仕上げと管理</b>
+  <a href="#export">書き出し</a>
+  <a href="#media">プロキシとメディア管理</a>
+  <a href="#project">保存・復元・設定</a>
+  <a href="#agent">AI エージェント / CLI</a>
+  <a href="#help">困ったとき</a>
+</nav>
+
+<main>
+<h1>FilmCraft 使い方ガイド</h1>
+<p>機能ごとの操作手順をまとめたページです。左の検索欄に言葉を入れると、関係する節だけが表示されます。<span class="cmd">灰色の文字</span>は、同じ操作をする CLI / AI エージェント向けのコマンド ID です。</p>
+<p class="tip">キーは Windows の表記です。macOS では <kbd>Ctrl</kbd> を <kbd>Cmd</kbd> に読み替えてください。メニュー名は日本語表示のものです。どの編集も「元に戻す」（<kbd>Ctrl</kbd>+<kbd>Z</kbd>）で取り消せます。</p>
+<p id="none">一致する節がありません。別の言葉で検索してください。</p>
+
+<section id="start">
+<h2>起動と画面構成</h2>
+<pre><code>cargo run --release -p filmcraft</code></pre>
+<p>素材がなくても、読み込み画面の <span class="menu">「デモプロジェクト」</span> を押せば、すぐに編集操作を試せます（ファイルの読み込みを試すには、手元の素材が必要です）。</p>
+<img src="images/filmcraft-timeline.png" alt="編集ワークスペースの画面" loading="lazy">
+<div class="table"><table>
+<tr><th>パネル</th><th>役割</th></tr>
+<tr><td>プロジェクト</td><td>素材・シーケンス・ビンの整理と検索</td></tr>
+<tr><td>ソースモニター</td><td>素材の確認と、使う範囲（イン点・アウト点）の指定</td></tr>
+<tr><td>プログラムモニター</td><td>編集中のシーケンスの確認</td></tr>
+<tr><td>タイムライン</td><td>映像トラック（V1〜）と音声トラック（A1〜）にクリップを並べる</td></tr>
+<tr><td>エフェクト / エフェクトコントロール</td><td>効果の一覧と、その調整・キーフレーム</td></tr>
+<tr><td>テキスト</td><td>文字起こしと字幕</td></tr>
+<tr><td>ヒストリー</td><td>操作の履歴。好きな時点へ戻る</td></tr>
+</table></div>
+<p>ワークスペース（画面配置）は <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd>〜<kbd>6</kbd> で切り替えます: 編集 / アセンブリ / カラー / エフェクト / オーディオ / キャプションとグラフィック。パネルはドラッグで移動やタブ化ができます。</p>
+<p class="tip">各機能を試すための素材は <code>cargo xtask samples</code> で作れます（<code>out/samples/</code>）。中身と使い方は <a href="samples.md">samples.md</a> を見てください。</p>
+</section>
+
+<section id="import">
+<h2>素材の読み込み</h2>
+<ol>
+<li>「読み込み」画面の「ファイルを参照…」を押すか、ファイルをウィンドウへドラッグ＆ドロップします。</li>
+<li>上部の「編集」タブで編集画面へ移ります。</li>
+<li>素材が多いときは、プロジェクトパネルでビン（フォルダー）を作って整理します。</li>
+</ol>
+<div class="table"><table>
+<tr><th>読み込めるもの</th><th>補足</th></tr>
+<tr><td>動画・音声・静止画</td><td>連番画像、アニメーション GIF / APNG / WebP（透明部分を保持）にも対応</td></tr>
+<tr><td>字幕（SRT / VTT / SCC）</td><td>開いているシーケンスに字幕トラックとして追加</td></tr>
+<tr><td>PSD / PSB</td><td>全レイヤーを重ねた 1 枚の画像。Photoshop で「互換性を優先」をオンにして保存</td></tr>
+<tr><td>カメラ RAW（DNG）</td><td>静止画として現像。CR3・NEF・ARW などは先に DNG へ変換</td></tr>
+<tr><td>Filmora プロジェクト（.wfp）</td><td>トラック・クリップ・字幕ごとシーケンスにする（元ファイルは変更しない）</td></tr>
+</table></div>
+</section>
+
+<section id="edit">
+<h2>カット編集とトリミング</h2>
+<h3>素材を並べる（3 点編集）</h3>
+<ol>
+<li>プロジェクトパネルの素材をダブルクリックしてソースモニターに表示します。</li>
+<li><kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd>（逆再生・停止・再生）や矢印キーで確認し、<kbd>I</kbd> でイン点、<kbd>O</kbd> でアウト点を打ちます。</li>
+<li><kbd>,</kbd> で挿入（後ろをずらす）、<kbd>.</kbd> で上書きします。</li>
+</ol>
+<h3>切る・詰める</h3>
+<div class="table"><table>
+<tr><th>操作</th><th>キー</th></tr>
+<tr><td>選択ツール / レーザーツール</td><td><kbd>V</kbd> / <kbd>C</kbd></td></tr>
+<tr><td>再生ヘッド位置で分割</td><td><kbd>Ctrl</kbd>+<kbd>K</kbd></td></tr>
+<tr><td>前の編集点から再生ヘッドまでを削除して詰める</td><td><kbd>Q</kbd></td></tr>
+<tr><td>再生ヘッドから次の編集点までを削除して詰める</td><td><kbd>W</kbd></td></tr>
+<tr><td>選択クリップを削除して詰める</td><td><kbd>Shift</kbd>+<kbd>Delete</kbd></td></tr>
+<tr><td>スナップの切り替え</td><td><kbd>S</kbd></td></tr>
+<tr><td>速度・デュレーション（逆再生も）</td><td><kbd>Ctrl</kbd>+<kbd>R</kbd></td></tr>
+</table></div>
+<h3>無音部分をまとめて詰める</h3>
+<p><span class="menu">シーケンス ▸ 無音部分を削除…</span>。既定では −40 dB 未満が 0.5 秒以上続く区間を詰め、前後に 0.1 秒を残します。文字起こしは不要です。<span class="cmd">sequence.removeSilence（{"action":"detect"} で検出だけ）</span></p>
+</section>
+
+<section id="effects">
+<h2>エフェクトとトランジション</h2>
+<img src="images/filmcraft-effects.png" alt="エフェクトパネルとエフェクトコントロール" loading="lazy">
+<ol>
+<li>エフェクトパネルで効果を探し、クリップへドラッグします。</li>
+<li>エフェクトコントロールで値を調整します。位置・スケール・回転・不透明度（モーション）もここです。</li>
+<li>ストップウォッチでキーフレームを打つと、時間で値が変わります。</li>
+<li>よく使う設定は、効果の右クリック ▸「プリセットを保存」で再利用できます。</li>
+</ol>
+<div class="table"><table>
+<tr><th>主な効果</th><th>使いどころ</th></tr>
+<tr><td>Warp Stabilizer</td><td>手ブレ補正。最初にクリップ全体を解析します</td></tr>
+<tr><td>Morph Cut</td><td>同じ人物のジャンプカットを滑らかにつなぐ（正面の顔が対象）</td></tr>
+<tr><td>Auto Reframe</td><td>縦型や正方形へ変換するとき、被写体を中央に保つ</td></tr>
+<tr><td>VST3 プラグイン（Windows）</td><td>手持ちの音声プラグインを使う</td></tr>
+</table></div>
+<p>各パラメータの意味と困ったときの調べ方は <a href="effects.md">effects.md</a> を参照してください。<span class="cmd">effects.list / effects.apply</span></p>
+</section>
+
+<section id="color">
+<h2>カラー補正（Lumetri カラー）</h2>
+<img src="images/filmcraft-color.png" alt="カラーワークスペース" loading="lazy">
+<ol>
+<li>ワークスペースを「カラー」にして、クリップを選びます。</li>
+<li><strong>基本補正</strong>: 露光量・コントラスト・ハイライト・シャドウ・色温度・色合い・彩度。</li>
+<li><strong>クリエイティブ</strong>: Look（LUT）、フィルム調、自然な彩度。</li>
+<li>カーブ・ホイール・ビネットで仕上げます。</li>
+<li>スコープ（波形・ベクトルスコープなど）で明るさと色を数値的に確認します。</li>
+</ol>
+</section>
+
+<section id="graphics">
+<h2>テロップ・図形・テンプレート</h2>
+<ul>
+<li><strong>文字を置く</strong>: <kbd>T</kbd>（文字ツール）でプログラムモニターの空いた所をクリックして入力します。</li>
+<li><strong>図形を描く</strong>: 長方形・楕円はドラッグ、ペン（<kbd>P</kbd>）は点を打って <kbd>Enter</kbd> で閉じます。</li>
+<li><strong>配置を整える</strong>: プロパティパネルの整列・分布ボタン。ドラッグ中は画面の端と中央に吸着します。</li>
+<li><strong>テキストスタイル</strong>: プロパティの「テキストスタイル」で字幕・袋文字・帯・シャドウ・グローなどを 1 クリックで適用します。<span class="cmd">graphics.textStyle</span></li>
+<li><strong>ルビ</strong>: <code>漢字《かんじ》</code> と書くとふりがなになります。漢字以外が親文字なら <code>｜東京タワー《とうきょうタワー》</code> のように <code>｜</code> を付けます。<span class="cmd">graphics.ruby</span></li>
+<li><strong>一部だけ装飾</strong>: 文字を選択してから色や大きさを変えると、その部分だけに適用されます。</li>
+<li><strong>ロール・クロール</strong>: エッセンシャルグラフィックスの「レスポンシブデザイン - 時間」で、エンドロールや流れるテロップにします。</li>
+<li><strong>テンプレート</strong>: エッセンシャルグラフィックスの「参照」から下三分の一テロップやタイトルをトラックへドラッグします。自作は <span class="menu">グラフィックとタイトル ▸ モーショングラフィックステンプレートとして書き出し…</span>（<code>.fcgt</code> 形式。Adobe の .mogrt は読めません）。</li>
+</ul>
+</section>
+
+<section id="chart">
+<h2>アニメーションチャート</h2>
+<ol>
+<li><span class="menu">グラフィックとタイトル ▸ 新規レイヤー ▸ アニメーションチャート…</span> を開きます。</li>
+<li>左で種類（棒グラフレース・横棒・縦棒・折れ線・面・円・ドーナツ）を選びます。</li>
+<li>表に直接入力するか、表計算ソフトや CSV からコピーした表を貼り付けます。1 行目はステップ名（年など）、2 行目以降は「項目名と値」です。</li>
+<li>右でテーマ・色・フォント・時間を決めます。国旗やロゴの画像も項目ごとに付けられます。</li>
+<li>作ったあとは、クリップを右クリック ▸「チャートを編集…」で直せます。</li>
+</ol>
+<p><span class="cmd">graphics.newChart / graphics.setChart</span></p>
+</section>
+
+<section id="audio">
+<h2>音声の調整</h2>
+<ul>
+<li><strong>ゲイン</strong>: 音声クリップを選んで <kbd>G</kbd>。「最大ピークをノーマライズ」や「ゲインの調整」ができます。</li>
+<li><strong>ミキサーとメーター</strong>: 「オーディオ」ワークスペースで、トラックミキサーとラウドネス（LUFS / True Peak）を確認します。</li>
+<li><strong>エッセンシャルサウンド</strong>: クリップを会話・音楽・効果音・環境音に分類すると、音量の自動合わせや、声の間だけ BGM を下げる「ダッキング」が使えます。</li>
+<li><strong>5.1ch</strong>: ステレオトラックに置くと自動でステレオにまとめます。E-AC-3 の素材も再生できます。</li>
+</ul>
+</section>
+
+<section id="monitor">
+<h2>モニターの表示</h2>
+<p>表示メニュー、または各モニターのレンチ（設定）メニューから選びます。</p>
+<ul>
+<li><strong>再生画質</strong>: 再生が重いときは再生解像度を 1/2 や 1/4 にします（書き出し画質には影響しません）。</li>
+<li><strong>比較表示</strong>: 基準フレームと現在のフレームを左右に並べます。色合わせに便利です。</li>
+<li><strong>ルーラーとガイド</strong>: ルーラーからドラッグしてガイドを引きます。テンプレートとして保存できます。</li>
+<li><strong>セーフマージン</strong>、チャンネル別表示、音声波形表示も選べます。</li>
+</ul>
+</section>
+
+<section id="transcript">
+<h2>文字起こしと台本編集（テキストで切る）</h2>
+<ol>
+<li><span class="menu">ウィンドウ ▸ テキスト</span> の「文字起こし」タブを開き、文字起こしを実行します。初回は音声認識モデル（Whisper base、約 290 MB）のダウンロードが必要です。</li>
+<li>文章を選択して「抽出」（詰める）か「リフト」（空白を残す）を押すと、映像も同じ所が切れます。</li>
+<li>まとめて整えるボタン:
+  <ul>
+    <li><strong>無音区間を削除</strong>: 長い間を詰める</li>
+    <li><strong>フィラーワードを削除</strong>: 「えー」「えっと」「あのー」など</li>
+    <li><strong>言い直しを削除</strong>: 「今日は、今日はですね」の前の方を消し、最後の言い直しを残す</li>
+  </ul></li>
+</ol>
+<p class="tip">「あの」「まあ」「なんか」は普通の言葉でもあるため、既定では消しません。繰り返しの意図がある所は、削除前に <code>transcript.findRepeats</code> で確認できます。</p>
+<p><span class="cmd">transcript.generate / removeFillers / removeRepeats / removePauses / extract</span></p>
+</section>
+
+<section id="captions">
+<h2>字幕（キャプション）と翻訳</h2>
+<ul>
+<li><strong>自動で作る</strong>: 文字起こしのあと「キャプションを作成」。字幕トラック（C1）ができます。</li>
+<li><strong>手で作る</strong>: <span class="menu">シーケンス ▸ キャプション</span> から、新規トラックと「再生ヘッド位置にキャプションを追加」。</li>
+<li><strong>直す</strong>: テキストパネルの「キャプション」タブで本文と時刻を編集します。タイムライン上では端のドラッグで長さを変えられます。</li>
+<li><strong>見た目</strong>: 下部のスタイル欄で文字サイズ・色・縁取り・背景・位置をまとめて指定します。話者ごとの色分けもできます。</li>
+<li><strong>翻訳</strong>: <span class="menu">シーケンス ▸ 文字起こし ▸ 字幕を翻訳…</span>。自分のパソコンの LibreTranslate や Ollama / LM Studio、または AI エージェントの訳文を使います。英語だけなら「英語字幕を作成…」が使えます。</li>
+<li><strong>入出力</strong>: SRT / VTT / SCC を読み込み・書き出しできます。映像に焼き込むには、書き出し画面で字幕の焼き込みをオンにします。</li>
+</ul>
+<p><span class="cmd">transcript.createCaptions / captions.setStyle / captions.translate / captions.export</span></p>
+</section>
+
+<section id="narration">
+<h2>ナレーション（音声合成）</h2>
+<ol>
+<li>無料アプリの <a href="https://aivis-project.com/">AivisSpeech</a> か <a href="https://voicevox.hiroshiba.jp/">VOICEVOX</a> をインストールして起動しておきます。</li>
+<li><span class="menu">グラフィックとタイトル ▸ ナレーションを生成…</span> を開きます。</li>
+<li>行ごとに声・セリフ・話速を選びます。<code>話者: セリフ</code> 形式の台本を貼り付けても行が作れます。</li>
+<li>「生成」を押すと、音声が再生ヘッドの位置から並び、字幕も付きます。音量合わせと BGM のダッキングも自動です。</li>
+<li>表示されたクレジット（例:「VOICEVOX:ずんだもん」）を、動画か概要欄に記載します。</li>
+</ol>
+<p class="tip"><strong>声ごとに利用規約があります。</strong>公開前に「規約」ボタンと <a href="voice-terms.md">voice-terms.md</a> で確認してください。</p>
+<p>自分の録音をもとにした声（声のクローン）は Qwen3-TTS を使います。声の持ち主の同意が必要です。<a href="text-to-speech.md">text-to-speech.md</a> / <span class="cmd">tts.synthesize / speech.synthesize</span></p>
+</section>
+
+<section id="anime">
+<h2>台本からアニメ（立ち絵＋背景＋声）</h2>
+<ol>
+<li>登場人物・場面・台詞を書いた台本ファイル <code>*.fcscript.json</code> を用意します（書式は <a href="script.md">script.md</a>）。</li>
+<li>背景・立ち絵・音楽・効果音を自分で用意します。FilmCraft は画像を生成しません。</li>
+<li><code>anime.run</code> を実行すると、声の合成、口パク、瞬き、字幕、組み立て、検査まで一括で行います。2 回目以降は、変えた台詞だけを作り直します。</li>
+</ol>
+<pre><code>{"command": "anime.run", "params": {"path": "story.fcscript.json", "pickVoices": true}}</code></pre>
+<p>手持ちのシナリオ文からの変換は <a href="game-import.md">game-import.md</a> を参照してください（個人で学習する範囲で、権利を確認して使ってください）。メニューはなく、コマンドから使います。</p>
+</section>
+
+<section id="autoedit">
+<h2>自動編集</h2>
+<p>撮影した素材から、下書きの動画を一度に作ります。<span class="menu">シーケンス ▸ 自動編集…</span></p>
+<ol>
+<li>素材を選び、スタイル（トーク・ゲーム実況・バラエティ・料理・旅行・開封）を選びます。</li>
+<li>並び順は既定で撮影日時順です。必要な項目（字幕・カラー・BGM・ショート版・カバー画像など）をオンにします。</li>
+<li>実行します。結果は普通のクリップや字幕なので、そのまま手直しできます。「元に戻す」1 回で全部取り消せます。</li>
+</ol>
+<p>「設定を保存…」すると、次の動画も同じ設定で作れます。個別の機能も単独で使えます。</p>
+<div class="table"><table>
+<tr><th>やりたいこと</th><th>メニュー（シーケンス ▸ …）</th></tr>
+<tr><td>ジャンプカットを交互に少し拡大して画角の変化に見せる</td><td>ジャンプカットをズーム…</td></tr>
+<tr><td>盛り上がる部分を抜き出す</td><td>見どころショートを作成… / ショートをまとめて作成…</td></tr>
+<tr><td>冒頭に見どころを置く</td><td>冒頭フックを追加…</td></tr>
+<tr><td>話題に合わせて別カットを挿入</td><td>B ロールを自動で追加…（ファイル名の言葉が話された所に入ります）</td></tr>
+<tr><td>叫び声や笑いに効果音とズーム</td><td>リアクション演出を追加…</td></tr>
+<tr><td>カバー画像・サムネイル</td><td>カバー画像を作成… / サムネイル候補を作成…</td></tr>
+<tr><td>終了画面・説明欄の文章</td><td>終了画面を追加 / 動画の説明文を作成…</td></tr>
+</table></div>
+<p>詳細は <a href="auto-edit.md">auto-edit.md</a>。<span class="cmd">sequence.autoEdit</span></p>
+</section>
+
+<section id="shorts">
+<h2>ショート・縦型動画</h2>
+<ul>
+<li><strong>縦型バージョン</strong>: <span class="menu">シーケンス ▸ 縦型バージョンを作成…</span>。9:16 / 1:1 / 4:5 を作ります。方式は、被写体を追う / 中央を切り出す / ぼかした余白で全体を表示、の 3 種。元のシーケンスを直すと縦型にも反映されます。<span class="cmd">sequence.makeVertical</span></li>
+<li><strong>ショート動画を一括作成</strong>: <span class="menu">シーケンス ▸ ショート動画を作成…</span>。縦型化・字幕・無音カットを順に行います。字幕を付けるには、先に文字起こしをしてください。<span class="cmd">sequence.makeShort</span></li>
+</ul>
+</section>
+
+<section id="multicam">
+<h2>マルチカメラ</h2>
+<ol>
+<li>各カメラのクリップを選んで右クリック ▸「マルチカメラソースシーケンスを作成」。同期はオーディオ（おすすめ）・タイムコード・イン点などから選びます。</li>
+<li>プログラムモニターで「マルチカメラ表示」をオンにします。</li>
+<li>再生しながら使いたいカメラをクリック（または <kbd>1</kbd>〜<kbd>9</kbd>）すると、切り替えが記録されます。</li>
+<li>対談やポッドキャストは <span class="menu">クリップ ▸ マルチカメラ ▸ 話者に合わせて自動切り替え…</span> で自動化できます。各カメラに音声トラックが必要です。マイクが 1 本なら、文字起こしの話者で切り替える指定もあります。<span class="cmd">multicam.autoSwitch</span></li>
+</ol>
+</section>
+
+<section id="tools">
+<h2>モザイク・ビート合わせ・チャプター</h2>
+<h3>顔やナンバーを隠す</h3>
+<p><span class="menu">クリップ ▸ 範囲を隠す (モザイク / ぼかし)…</span>。出てきた範囲をプログラムモニターで合わせ、「選択したマスクをトラッキング」で対象を追わせます。追従は再生ヘッドの位置から前（または後ろ）へ進むので、隠したい対象が最初に映るフレームに再生ヘッドを置いてから実行してください。マスク内が単色（無地の円や壁など）だと「特徴が足りない」で止まります。輪郭や模様が入るように、マスクを少し大きめにしてください。公開前に全体を再生して、隠れていることを確認してください。<span class="cmd">clip.censor</span></p>
+<h3>音楽のビートに合わせる</h3>
+<p>音楽クリップを選び <span class="menu">マーカー ▸ ビートにマーカーを追加</span>。映像のカット位置は <span class="menu">シーケンス ▸ カットをビートに合わせる</span> で寄せます。テンポが一定の曲向けです。<span class="cmd">markers.addBeats / sequence.cutToBeats</span></p>
+<h3>YouTube のチャプター</h3>
+<p>チャプターマーカーを打つ（または <span class="menu">マーカー ▸ チャプターを自動で追加…</span>）→ <span class="menu">マーカー ▸ YouTube 用チャプターをコピー</span> → 概要欄に貼り付けます。条件は 3 件以上・各 10 秒以上です。<span class="cmd">markers.exportChapters</span></p>
+</section>
+
+<section id="vhs">
+<h2>VHS 映像の修復・インターレース解除</h2>
+<ol>
+<li>素材を右クリックし、<span class="menu">フッテージの変換…</span> を開きます。</li>
+<li>「VHS 修復」を開いて「このキャプチャを修復」をオンにし、映像を解析させて値を自動で入れます。</li>
+<li>下端のノイズ、色ずれ、横揺れ、白い欠け（ドロップアウト）、ちらつき、ノイズなどを調整します。</li>
+</ol>
+<p>インターレース素材は、フィールドの順序を同じ画面で指定・検出でき、クリップの「フィールドオプション…」で常に解除もできます。<span class="cmd">clip.analyzeVhs / clip.vhsRepair / clip.detectFieldOrder</span></p>
+</section>
+
+<section id="export">
+<h2>書き出し</h2>
+<img src="images/filmcraft-export.png" alt="書き出し画面" loading="lazy">
+<ol>
+<li>右上の「書き出し」タブ（または <kbd>Ctrl</kbd>+<kbd>M</kbd>）を開きます。</li>
+<li>ファイル名・保存先・プリセット・範囲（全体 / イン〜アウト）を選びます。</li>
+<li>「書き出し」を押します。処理は裏で進み、複数をキューに入れられます。</li>
+</ol>
+<div class="table"><table>
+<tr><th>用途</th><th>おすすめ</th></tr>
+<tr><td>YouTube</td><td>YouTube 1080p のプリセット</td></tr>
+<tr><td>TikTok・リール・ショート・Instagram・X</td><td>「Web とソーシャル」のプリセット（音量は −14 LUFS に調整）</td></tr>
+<tr><td>複数サイトへまとめて</td><td><span class="menu">ファイル ▸ 書き出し ▸ 各サイト向けに書き出す…</span></td></tr>
+<tr><td>高画質の保存・受け渡し</td><td>ProRes / DNxHR（透明部分が必要なら ProRes 4444）</td></tr>
+<tr><td>音声だけ</td><td>WAV / AIFF / FLAC</td></tr>
+<tr><td>他の編集ソフトへ</td><td><span class="menu">ファイル ▸ 書き出し</span> の EDL / OpenTimelineIO / Final Cut Pro XML</td></tr>
+</table></div>
+<p><span class="cmd">file.exportMedia / export.forPlatforms</span></p>
+</section>
+
+<section id="media">
+<h2>プロキシとメディア管理</h2>
+<ul>
+<li><strong>プロキシ</strong>（軽い代わりの映像）: 素材を右クリック ▸「プロキシ」▸「プロキシを作成…」。モニター下のボタンで切り替えます。書き出しは常に元の素材を使います。</li>
+<li><strong>リンク切れ</strong>: 素材を移動した場合は <span class="menu">メディアをリンク…</span> で探し直します。1 つ指定すると、同じ移動をした他の素材もまとめてつながります。</li>
+<li><strong>まとめて保管</strong>: <span class="menu">ファイル ▸ プロジェクトマネージャー…</span> で、使っている素材だけを集めたり、使う範囲だけ残して軽くしたりできます。</li>
+<li><strong>取り込み時の自動処理</strong>: プロジェクト設定の「インジェスト」で、コピーや変換、プロキシ作成を自動化できます。</li>
+</ul>
+</section>
+
+<section id="project">
+<h2>保存・復元・設定</h2>
+<ul>
+<li><strong>保存</strong>: <kbd>Ctrl</kbd>+<kbd>S</kbd>（<code>.fcproj</code>）。未保存で閉じようとすると確認します。</li>
+<li><strong>自動保存と復元</strong>: 異常終了しても、次の起動時か <span class="menu">ファイル ▸ 未保存の変更を復元…</span> から戻せます。</li>
+<li><strong>環境設定</strong>: <span class="menu">編集 ▸ 環境設定</span>（外観・言語・自動保存・タイムラインなど）。<a href="preferences.md">preferences.md</a></li>
+<li><strong>ショートカット</strong>: <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>K</kbd> で、画面上のキーボードを見ながら割り当てを変えられます。</li>
+</ul>
+</section>
+
+<section id="agent">
+<h2>AI エージェント / CLI から操作する</h2>
+<p>すべての操作はコマンドとして呼び出せます。Claude Code などは MCP で接続します。</p>
+<pre><code>cargo build --release -p filmcraft-cli -p filmcraft</code></pre>
+<ul>
+<li><strong>画面なし</strong>: <code>filmcraft-cli mcp --demo</code></li>
+<li><strong>起動中のアプリを操作</strong>: <code>filmcraft --control 9876</code> と <code>filmcraft-cli mcp --bridge 127.0.0.1:9876</code></li>
+<li>画面なしで動画を書き出すと、手直し用の <code>.fcproj</code> も一緒に保存されます。</li>
+</ul>
+<p>接続方法は <a href="../README.md">README</a> の「AI / MCP 連携」、コマンドの詳細は <a href="control-protocol.md">control-protocol.md</a> と <a href="agents.md">agents.md</a> を参照してください。</p>
+</section>
+
+<section id="help">
+<h2>困ったとき</h2>
+<div class="table"><table>
+<tr><th>症状</th><th>確認すること</th></tr>
+<tr><td>日本語が□になる</td><td>README の FAQ を参照</td></tr>
+<tr><td>英語表示にしたい / 日本語に戻したい</td><td>環境設定 ▸ 外観 ▸ 言語</td></tr>
+<tr><td>再生がカクつく</td><td>再生解像度を下げる、プロキシを使う</td></tr>
+<tr><td>ナレーションが「起動していません」</td><td>AivisSpeech / VOICEVOX を起動して「更新」</td></tr>
+<tr><td>「メディアが見つからない」</td><td>メディアをリンク…</td></tr>
+<tr><td>環境設定の項目が効かない</td><td>灰色の項目は未対応です</td></tr>
+</table></div>
+</section>
+</main>
+</div>
+<script>
+  const q = document.getElementById('q');
+  const sections = [...document.querySelectorAll('main section')];
+  q.addEventListener('input', () => {
+    const word = q.value.trim().toLowerCase();
+    let shown = 0;
+    for (const s of sections) {
+      s.hidden = word !== '' && !s.textContent.toLowerCase().includes(word);
+      if (!s.hidden) shown++;
+    }
+    document.getElementById('none').style.display = shown ? 'none' : 'block';
+  });
+</script>
+</body>
+</html>

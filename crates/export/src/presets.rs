@@ -5,7 +5,7 @@
 use filmcraft_time::FrameRate;
 use serde::{Deserialize, Serialize};
 
-use crate::settings::{AudioCodec, AudioSettings, BitrateMode, ExportEffects, LoudnessNormalization, MxfVideoCodec, Scaling};
+use crate::settings::{AudioCodec, AudioSettings, BitrateMode, ExportEffects, LoudnessNormalization, Multiplexer, MxfVideoCodec, Scaling};
 use crate::{ExportSettings, Format};
 
 /// A named set of export settings (`path` and `range` are left empty).
@@ -160,6 +160,30 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             ExportSettings { bitrate_mode: BitrateMode::Vbr2Pass, ..h264(Some((3840, 2160)), 50_000, 65_000) },
         ),
         p("AV1 1080p Full HD", web, "AV1 (MP4) 1920×1080, 8 Mbps average, fast software encode, AAC 320 kbps", av1(Some((1920, 1080)), 8_000, None)),
+        p(
+            "AV1 10-bit 2160p 4K",
+            web,
+            "AV1 Main 10-bit (MP4) 3840×2160, 25 Mbps average, AAC 320 kbps; HDR10 (PQ) or HLG with mastering metadata when the sequence is HDR",
+            ExportSettings { ten_bit: true, ..av1(Some((3840, 2160)), 25_000, None) },
+        ),
+        p(
+            "AV1 10-bit Match Source",
+            ms,
+            "AV1 Main 10-bit (MP4) at the sequence's frame size and rate, 0.1 bits per pixel; HDR sequences export PQ / HLG",
+            ExportSettings { ten_bit: true, ..av1(None, 5_000, Some(0.1)) },
+        ),
+        p(
+            "AV1 WebM 1080p (video only)",
+            web,
+            "AV1 in WebM 1920×1080, 8 Mbps average, no audio (WebM audio needs Opus)",
+            ExportSettings { multiplexer: Multiplexer::Webm, include_audio: false, ..av1(Some((1920, 1080)), 8_000, None) },
+        ),
+        p(
+            "AV1 Matroska Match Source",
+            ms,
+            "AV1 + AAC in Matroska (.mkv) at the sequence's frame size and rate, 0.1 bits per pixel",
+            ExportSettings { multiplexer: Multiplexer::Matroska, ..av1(None, 5_000, Some(0.1)) },
+        ),
         p("Social Vertical 1080×1920", web, "H.264 9:16 portrait for short-form social video, scaled to fill, 12 Mbps", vertical),
         p("TikTok 1080×1920", web, "H.264 9:16 portrait, scaled to fill, VBR 1 pass, 10 Mbps, loudness normalized to −14 LUFS", short_form(10_000, 12_000)),
         p(

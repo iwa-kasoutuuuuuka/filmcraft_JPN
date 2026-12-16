@@ -24,9 +24,11 @@ filmcraft-prores = { workspace = true }
 filmcraft-flac = { workspace = true }
 filmcraft-dnx = { workspace = true }
 filmcraft-mxf = { workspace = true }
+filmcraft-matroska = { workspace = true }
 filmcraft-aac = { workspace = true }
 filmcraft-h264enc = { workspace = true }
 filmcraft-av1enc = { workspace = true }
+filmcraft-hevcenc = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -38,3 +40,4 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 [dev-dependencies]
 filmcraft-testkit = { workspace = true }
 filmcraft-codecs = { workspace = true }
+filmcraft-av1 = { workspace = true }

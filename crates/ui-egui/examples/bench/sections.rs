@@ -446,8 +446,8 @@ pub fn export(o: &Opts) -> Vec<Value> {
     let mut rows = Vec::new();
     // as the app: exports render on the GPU compositor (its own device here), unless --cpu
     let _device = if o.gpu { gpu_export_renderer() } else { None };
-    // HEVC only where a hardware encoder makes it available
-    let hevc = filmcraft_engine::export::available(filmcraft_engine::export::Format::Hevc);
+    // HEVC on a hardware encoder only (the software encoder is far slower)
+    let hevc = filmcraft_engine::export::hevc_hardware_available();
     for (case, format, label, ext) in [
         ("h264", "h264", "H.264 + AAC (MP4)", "mp4"),
         ("h264-graded", "h264", "H.264 + AAC (MP4), Lumetri + Sharpen + Levels + Tint", "mp4"),

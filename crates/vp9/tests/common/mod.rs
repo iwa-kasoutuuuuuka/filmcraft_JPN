@@ -158,27 +158,14 @@ pub fn fixture(name: &str) -> &'static Fixture {
     FIXTURES.iter().find(|f| f.name == name).unwrap_or_else(|| panic!("unknown fixture {name}"))
 }
 
+/// ffmpeg from `filmcraft-testkit` (PATH, `FILMCRAFT_FFMPEG`, well-known directories), or `None`
+/// after printing `SKIPPED`; a failure with `FILMCRAFT_REQUIRE_ORACLES=1` (CI).
 pub fn ffmpeg() -> Option<PathBuf> {
-    for p in ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"] {
-        if Path::new(p).exists() {
-            return Some(PathBuf::from(p));
-        }
-    }
-    None
+    filmcraft_testkit::ffmpeg_or_skip("vp9")
 }
 
 pub fn fixtures_dir() -> PathBuf {
-    let d = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/fixtures/vp9");
-    std::fs::create_dir_all(&d).expect("create fixtures dir");
-    d
-}
-
-/// Unique suffix for temporary files: tests run on several threads of one process and may
-/// generate the same fixture concurrently.
-pub fn unique() -> String {
-    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    format!("{}-{n}", std::process::id())
+    filmcraft_testkit::fixtures_dir("vp9")
 }
 
 pub fn run(cmd: &mut Command) -> bool {
@@ -210,71 +197,78 @@ pub fn format_info(pix_fmt: &str) -> (usize, u32, u32) {
     (bps, sx, sy)
 }
 
-/// Reference decode of `ivf` with ffmpeg (native vp9 decoder, every frame, no fps conversion).
+/// Reference decode of `ivf` with ffmpeg (native vp9 decoder, every frame, no fps conversion)
+/// into `yuv`, unless `yuv` already exists. Made and published through
+/// [`filmcraft_testkit::fixtures::generate`], so test threads that need the same reference never
+/// write or replace it at the same time (see there for the Windows "Permission denied" it caused).
 pub fn reference_decode(ivf: &Path, yuv: &Path, pix_fmt: &str) -> bool {
     let Some(ff) = ffmpeg() else { return false };
-    let tmp = yuv.with_extension(format!("tmp.{}.yuv", unique()));
-    let mut c = Command::new(&ff);
-    c.args(["-hide_banner", "-loglevel", "error", "-y", "-c:v", "vp9", "-i"]).arg(ivf);
-    c.args(["-fps_mode", "passthrough", "-noautoscale", "-f", "rawvideo", "-pix_fmt", pix_fmt]).arg(&tmp);
-    if !run(&mut c) {
-        return false;
-    }
-    std::fs::rename(&tmp, yuv).is_ok() || yuv.exists()
+    filmcraft_testkit::fixtures::generate(yuv, |tmp| {
+        let mut c = Command::new(&ff);
+        c.args(["-hide_banner", "-loglevel", "error", "-y", "-c:v", "vp9", "-i"]).arg(ivf);
+        c.args(["-fps_mode", "passthrough", "-noautoscale", "-f", "rawvideo", "-pix_fmt", pix_fmt]).arg(tmp);
+        run(&mut c)
+    })
+    .is_some()
 }
 
-/// Generate (if needed) the fixture stream and its ffmpeg reference decode.
+/// Encode fixture `f` into `out` with libvpx-vp9 (both passes for `2pass` configurations).
+fn encode(ff: &Path, f: &Fixture, out: &Path) -> bool {
+    let mut vf = format!("{}=size={}x{}:rate=25,format={}", f.source, f.width, f.height, f.pix_fmt);
+    if !f.filter.is_empty() {
+        vf.push(',');
+        vf.push_str(f.filter);
+    }
+    let two_pass = f.args.first() == Some(&"2pass");
+    let args: Vec<&str> = f.args.iter().copied().filter(|a| *a != "2pass").collect();
+    // `out` is a unique temporary path, so is the pass log next to it
+    let log = out.with_extension("passlog");
+    let enc = |pass: Option<u32>| {
+        let mut c = Command::new(ff);
+        c.args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", &vf]);
+        c.args(["-frames:v", &f.frames.to_string(), "-c:v", "libvpx-vp9", "-pix_fmt", f.pix_fmt]);
+        c.args(&args);
+        if let Some(p) = pass {
+            c.args(["-pass", &p.to_string(), "-passlogfile"]).arg(&log);
+        }
+        if pass == Some(1) {
+            c.args(["-f", "null", "-"]);
+        } else {
+            c.args(["-f", "ivf"]).arg(out);
+        }
+        c
+    };
+    let ok = if two_pass {
+        if run(&mut enc(Some(1))) {
+            run(&mut enc(Some(2)))
+        } else {
+            eprintln!("SKIP {}: first pass failed", f.name);
+            false
+        }
+    } else {
+        run(&mut enc(None))
+    };
+    let _ = std::fs::remove_file(format!("{}-0.log", log.display()));
+    ok
+}
+
+/// Generate (if needed) the fixture stream and its ffmpeg reference decode. Both go through
+/// [`filmcraft_testkit::fixtures::generate`]: several tests use the same fixture (`default_good`
+/// and `resize_concatenated`, `intra_only_keyframes` and `compare_detects_mismatch`, ...), and
+/// when each thread encoded and renamed its own copy over the published one, another thread's
+/// ffmpeg opening that file failed with "Permission denied" on Windows.
 pub fn ensure(f: &Fixture) -> Option<(PathBuf, PathBuf)> {
     let Some(ff) = ffmpeg() else {
         eprintln!("SKIP {}: ffmpeg not found", f.name);
         return None;
     };
     let dir = fixtures_dir();
-    let ivf = dir.join(format!("{}.ivf", f.name));
     let yuv = dir.join(format!("{}.yuv", f.name));
-    if !ivf.exists() {
-        let tmp = dir.join(format!("{}.tmp.{}.ivf", f.name, unique()));
-        let mut vf = format!("{}=size={}x{}:rate=25,format={}", f.source, f.width, f.height, f.pix_fmt);
-        if !f.filter.is_empty() {
-            vf.push(',');
-            vf.push_str(f.filter);
-        }
-        let two_pass = f.args.first() == Some(&"2pass");
-        let args: Vec<&str> = f.args.iter().copied().filter(|a| *a != "2pass").collect();
-        let log = dir.join(format!("{}.{}.passlog", f.name, unique()));
-        let enc = |pass: Option<u32>, out: &Path| {
-            let mut c = Command::new(&ff);
-            c.args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", &vf]);
-            c.args(["-frames:v", &f.frames.to_string(), "-c:v", "libvpx-vp9", "-pix_fmt", f.pix_fmt]);
-            c.args(&args);
-            if let Some(p) = pass {
-                c.args(["-pass", &p.to_string(), "-passlogfile"]).arg(&log);
-            }
-            if pass == Some(1) {
-                c.args(["-f", "null", "-"]);
-            } else {
-                c.args(["-f", "ivf"]).arg(out);
-            }
-            c
-        };
-        if two_pass && !run(&mut enc(Some(1), &tmp)) {
-            eprintln!("SKIP {}: first pass failed", f.name);
-            return None;
-        }
-        let mut c = enc(if two_pass { Some(2) } else { None }, &tmp);
-        if !run(&mut c) {
-            let _ = std::fs::remove_file(&tmp);
-            eprintln!("SKIP {}: libvpx-vp9 encode failed", f.name);
-            return None;
-        }
-        let _ = std::fs::remove_file(format!("{}-0.log", log.display()));
-        if std::fs::rename(&tmp, &ivf).is_err() && !ivf.exists() {
-            panic!("could not store fixture {}", ivf.display());
-        }
-    }
-    if !yuv.exists() {
-        assert!(reference_decode(&ivf, &yuv, f.pix_fmt), "reference decode failed for {}", f.name);
-    }
+    let Some(ivf) = filmcraft_testkit::fixtures::generate(&dir.join(format!("{}.ivf", f.name)), |tmp| encode(&ff, f, tmp)) else {
+        eprintln!("SKIP {}: libvpx-vp9 encode failed", f.name);
+        return None;
+    };
+    assert!(reference_decode(&ivf, &yuv, f.pix_fmt), "reference decode failed for {}", f.name);
     Some((ivf, yuv))
 }
 

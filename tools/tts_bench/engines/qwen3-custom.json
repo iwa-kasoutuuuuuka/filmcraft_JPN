@@ -1,0 +1,20 @@
+{
+  "name": "qwen3-custom",
+  "title": "Qwen3-TTS 12Hz 1.7B CustomVoice (preset voice Ono_Anna, instruct)",
+  "python": "E:/Zfilmcraft_JPN/tools/qwen3-tts/.venv/Scripts/python.exe",
+  "script": "E:/Zfilmcraft_JPN/tools/tts_bench/wrappers/qwen3_tts.py",
+  "args": ["--mode", "custom"],
+  "cwd": "E:/Zfilmcraft_JPN/tools/qwen3-tts",
+  "env": {"HF_HOME": "C:/Users/Gisa_M3/.cache/huggingface"},
+  "capabilities": {"clone": false, "presets": ["Ono_Anna"], "design": false, "instruct": true,
+                   "accentControl": false, "frontEnd": "model", "languages": ["ja", "en", "zh", "ko"]},
+  "sampleRate": 24000,
+  "measured": {"loadSeconds": 65.0, "vramGb": 4.68, "secondsPerChar": 0.38},
+  "source": {"code": "https://github.com/QwenLM/Qwen3-TTS (pip qwen-tts 0.1.1, no git commit recorded in the install)",
+             "weights": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice@0c0e3051f131929182e2c023b9537f8b1c68adfe"},
+  "licence": {"code": "Apache-2.0", "weights": "Apache-2.0",
+              "seenAt": ["https://github.com/QwenLM/Qwen3-TTS", "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base"]},
+  "watermark": "none (not mentioned in the model card or the repository page)",
+  "changes": ["none: existing install used read-only (torch 2.12.0.dev20260408+cu128, qwen-tts 0.1.1)"],
+  "notes": "Extra `args` list in this descriptor. `speaker` defaults to Ono_Anna (the only Japanese preset); other presets exist for other languages (`--list-speakers`). `instruct` is a free-text direction. A job with refAudio gets an 'unsupported' error. The 65 s load was the first (cold) load; the Base model loaded in 14 s right after. Seeds: global torch seed once per run. Weights in the default Hugging Face cache on C: (not moved)."
+}

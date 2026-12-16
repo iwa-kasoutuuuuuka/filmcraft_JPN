@@ -11,6 +11,9 @@
 //! muted tracks, fades and effects included) in 10 ms windows. Ranges are snapped inward to
 //! frames, so every cut lands on a frame boundary and never eats into the sound. No transcript
 //! and no speech model are needed (`transcript.removePauses` is the word-based counterpart).
+//!
+//! Picture without sound is not silence: where a video clip has no audio clip under it (footage
+//! shot without sound, stills, titles, B-roll whose audio was deleted) nothing is removed.
 
 use filmcraft_time::{FrameRate, TICKS_PER_SECOND, Tick, TimeRange};
 use serde_json::{Value, json};
@@ -20,7 +23,7 @@ use crate::{EngineError, Result, Session};
 
 const CMD: &str = "sequence.removeSilence";
 /// Envelope windows per second (10 ms each).
-const WINDOWS_PER_SECOND: i64 = 100;
+pub(crate) const WINDOWS_PER_SECOND: i64 = 100;
 /// Longest sequence the detector scans (24 hours of windows).
 const MAX_WINDOWS: usize = 24 * 3600 * WINDOWS_PER_SECOND as usize;
 /// Ranges listed in the reply (all of them are removed; the list is for display).
@@ -88,7 +91,7 @@ pub fn find_silences(peaks: &[f32], windows_per_second: i64, threshold: f32, min
 }
 
 /// Peak level of the active sequence's mix in windows of `1 / WINDOWS_PER_SECOND` seconds.
-fn mix_envelope(s: &Session) -> Result<Vec<f32>> {
+pub(crate) fn mix_envelope(s: &Session) -> Result<Vec<f32>> {
     let seq_id = s.state.active_sequence.ok_or(EngineError::NoSequence)?;
     let q = s.project.sequence(seq_id).ok_or(EngineError::NoSequence)?;
     let sr = i64::from(q.settings.sample_rate.max(1));
@@ -114,7 +117,37 @@ fn mix_envelope(s: &Session) -> Result<Vec<f32>> {
         }
         pos += n;
     }
+    for (p, picture_only) in peaks.iter_mut().zip(picture_only_windows(q, windows)) {
+        if picture_only {
+            *p = f32::INFINITY;
+        }
+    }
     Ok(peaks)
+}
+
+/// For each of the first `n` envelope windows, whether an enabled video clip shows there with no
+/// audio clip under it (on any track): those stretches are picture, not pauses.
+pub fn picture_only_windows(q: &filmcraft_project::Sequence, n: usize) -> Vec<bool> {
+    let window = |t: Tick| usize::try_from(t.to_units_floor(WINDOWS_PER_SECOND)).unwrap_or(0).min(n);
+    let window_up =
+        |t: Tick| usize::try_from(Tick(t.0.saturating_add(TICKS_PER_SECOND / WINDOWS_PER_SECOND - 1)).to_units_floor(WINDOWS_PER_SECOND)).unwrap_or(0).min(n);
+    let mut out = vec![false; n];
+    let mark = |out: &mut Vec<bool>, a: usize, b: usize, v: bool| {
+        if let Some(w) = out.get_mut(a..b) {
+            w.fill(v);
+        }
+    };
+    for t in q.video_tracks.iter().filter(|t| t.enabled) {
+        for c in t.items.iter().filter(|c| c.enabled) {
+            mark(&mut out, window(c.start), window_up(c.end()), true);
+        }
+    }
+    for t in &q.audio_tracks {
+        for c in &t.items {
+            mark(&mut out, window(c.start), window_up(c.end()), false);
+        }
+    }
+    out
 }
 
 fn seconds(t: Tick) -> f64 {

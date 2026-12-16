@@ -10,7 +10,7 @@
 //! renders a folder's thumbnail grid (our Lumetri on the procedural preview picture) to a PNG.
 
 use filmcraft_color::{ColorSpace, Lut, LutFormat, WorkingSpace};
-use filmcraft_project::{ClipId, ItemId, ItemKind, ParamValue, ProjectLut, TrackKind};
+use filmcraft_project::{ClipId, ItemId, ItemKind, ParamValue, ProjectLut, SourceFieldOrder, TrackKind};
 use serde_json::{Value, json};
 
 use crate::commands::{CommandSpec, always, bad, bool_p, clip_p, has_seq, item_p, str_p, time_p};
@@ -40,7 +40,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
             "clip.interpretFootage",
             "Interpret Footage…",
             &["Clip", "Modify"],
-            r#"{"items":[id]?,"colorSpace":"auto"|"<color space id>"}"#,
+            r#"{"items":[id]?,"colorSpace":"auto"|"<color space id>"?,"fieldOrder":"auto"|"progressive"|"upperFirst"|"lowerFirst"?}"#,
             has_footage,
             interpret,
         ),
@@ -297,20 +297,45 @@ fn interpret(s: &mut Session, p: &Value) -> Result<Value> {
     if items.is_empty() {
         return Err(bad("clip.interpretFootage", "no footage selected"));
     }
-    let cs = match str_p(p, "colorSpace") {
-        None => return Err(bad("clip.interpretFootage", "need `colorSpace` (auto or a colour space id)")),
-        Some("auto") | Some("") => None,
-        Some(c) => Some(ColorSpace::parse(c).ok_or_else(|| bad("clip.interpretFootage", format!("unknown colour space `{c}`")))?),
+    // each setting is optional; at least one is required (absent = unchanged)
+    let cs: Option<Option<ColorSpace>> = match str_p(p, "colorSpace") {
+        None => None,
+        Some("auto") | Some("") => Some(None),
+        Some(c) => Some(Some(ColorSpace::parse(c).ok_or_else(|| bad("clip.interpretFootage", format!("unknown colour space `{c}`")))?)),
     };
+    let fo: Option<Option<SourceFieldOrder>> = match str_p(p, "fieldOrder") {
+        None => None,
+        Some("auto") | Some("") => Some(None),
+        Some(f) => Some(Some(
+            SourceFieldOrder::parse(f)
+                .ok_or_else(|| bad("clip.interpretFootage", format!("unknown field order `{f}` (progressive, upperFirst, lowerFirst or auto)")))?,
+        )),
+    };
+    if cs.is_none() && fo.is_none() {
+        return Err(bad("clip.interpretFootage", "need `colorSpace` (auto or a colour space id) or `fieldOrder`"));
+    }
     s.edit("Interpret Footage", |pr, _| {
         for i in &items {
             if let Some(ItemKind::Media(m)) = pr.item_mut(*i).map(|it| &mut it.kind) {
-                m.interpret.color_space = cs;
+                if let Some(c) = cs {
+                    m.interpret.color_space = c;
+                }
+                if let Some(f) = fo {
+                    m.interpret.field_order = f;
+                }
             }
         }
         Ok(())
     })?;
-    Ok(json!({"items": items.iter().map(|i| i.0).collect::<Vec<_>>(), "colorSpace": cs.map(|c| c.id()).unwrap_or("auto")}))
+    let first = items.first().and_then(|i| match s.project.item(*i).map(|it| &it.kind) {
+        Some(ItemKind::Media(m)) => Some((m.interpret.color_space, m.interpret.field_order)),
+        _ => None,
+    });
+    Ok(json!({
+        "items": items.iter().map(|i| i.0).collect::<Vec<_>>(),
+        "colorSpace": first.and_then(|f| f.0).map(|c| c.id()).unwrap_or("auto"),
+        "fieldOrder": first.and_then(|f| f.1).map(|o| o.id()).unwrap_or("auto"),
+    }))
 }
 
 fn spaces(_: &mut Session, _: &Value) -> Result<Value> {

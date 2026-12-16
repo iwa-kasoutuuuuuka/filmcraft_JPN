@@ -2,7 +2,7 @@
 //! Scratch Disks / Ingest Settings), Get Media File Properties, Edit Offline, Source Settings,
 //! Update Metadata, Automate to Sequence, Scene Edit Detection, Normalize Mix Track, Simplify
 //! Sequence, Transcribe Sequence, Save as Template, Add Flash Cue Marker and the System
-//! Compatibility Report, Auto Switch by Speaker; plus the frontend side of Edit Original / Reveal Log Files (the OS
+//! Compatibility Report, Auto Switch by Speaker, Auto Edit and Make Cover Image; plus the frontend side of Edit Original / Reveal Log Files (the OS
 //! opener), Generate Audio Waveform (the timeline's peak cache), Import from Media Browser (the
 //! Media Browser selection) and View ▸ Dynamic Audio Waveforms.
 //!
@@ -66,6 +66,21 @@ fn meta(command: &str) -> Option<(&'static str, &'static str, &'static str)> {
         "multicam.autoSwitch" => ("Auto Switch by Speaker", "autoSwitch", "Switch"),
         "sequence.makeVertical" => ("Make Vertical Version", "makeVertical", "Create"),
         "sequence.makeShort" => ("Make Short Video", "makeShort", "Create"),
+        "sequence.autoEdit" => ("Auto Edit", "autoEdit", "Edit"),
+        "sequence.makeCover" => ("Make Cover Image", "makeCover", "Export"),
+        "sequence.zoomJumpCuts" => ("Zoom Jump Cuts", "zoomJumpCuts", "Zoom"),
+        "sequence.autoChapters" => ("Add Chapters Automatically", "autoChapters", "Add"),
+        "sequence.makeHighlight" => ("Make Highlight Short", "makeHighlight", "Create"),
+        "sequence.makeHighlights" => ("Make Several Shorts", "makeHighlights", "Create"),
+        "sequence.addHook" => ("Add Opening Hook", "addHook", "Add"),
+        "sequence.addBroll" => ("Add B-roll Automatically", "addBroll", "Add"),
+        "sequence.addReactions" => ("Add Reaction Effects", "addReactions", "Add"),
+        "sequence.makeThumbnails" => ("Make Thumbnail Candidates", "makeThumbnails", "Export"),
+        "export.forPlatforms" => ("Export for Platforms", "exportForPlatforms", "Export"),
+        "sequence.writeDescription" => ("Write Video Description", "writeDescription", "Create"),
+        "captions.styleBySpeaker" => ("Caption Colours by Speaker", "styleBySpeaker", "OK"),
+        "captions.translate" => ("Translate Captions", "translateCaptions", "Translate"),
+        "captions.exportAll" => ("Export All Captions", "exportAllCaptions", "Export"),
         "clip.censor" => ("Censor Area", "censor", "OK"),
         "sequence.simplify" => ("Simplify Sequence", "simplify", "Simplify"),
         "sequence.transcribe" => ("Transcribe Sequence", "transcribe", "Transcribe"),
@@ -98,6 +113,21 @@ fn dialog_command(id: &str) -> Option<&'static str> {
         "multicam.autoSwitch" => "multicam.autoSwitch",
         "sequence.makeVertical" => "sequence.makeVertical",
         "sequence.makeShort" => "sequence.makeShort",
+        "sequence.autoEdit" => "sequence.autoEdit",
+        "sequence.makeCover" => "sequence.makeCover",
+        "sequence.zoomJumpCuts" => "sequence.zoomJumpCuts",
+        "sequence.autoChapters" => "sequence.autoChapters",
+        "sequence.makeHighlight" => "sequence.makeHighlight",
+        "sequence.makeHighlights" => "sequence.makeHighlights",
+        "sequence.addHook" => "sequence.addHook",
+        "sequence.addBroll" => "sequence.addBroll",
+        "sequence.addReactions" => "sequence.addReactions",
+        "sequence.makeThumbnails" => "sequence.makeThumbnails",
+        "export.forPlatforms" => "export.forPlatforms",
+        "sequence.writeDescription" => "sequence.writeDescription",
+        "captions.styleBySpeaker" => "captions.styleBySpeaker",
+        "captions.translate" => "captions.translate",
+        "captions.exportAll" => "captions.exportAll",
         "clip.censor" => "clip.censor",
         "sequence.simplify" => "sequence.simplify",
         "sequence.transcribe" => "sequence.transcribe",
@@ -357,6 +387,51 @@ fn defaults(app: &mut FilmcraftApp, cmd: &str, id: &str) -> Result<(Value, Value
         "multicam.autoSwitch" => (json!({"minShotSeconds": 2.0, "marginDb": 6.0, "silenceDb": -45.0, "wideCamera": 0, "videoOnly": false}), Value::Null),
         "sequence.makeVertical" => (json!({"aspect": "9:16", "mode": "follow"}), Value::Null),
         "sequence.makeShort" => (json!({"aspect": "9:16", "mode": "follow", "removeSilence": true, "captions": true}), Value::Null),
+        "sequence.autoEdit" => {
+            // the Project panel selection is the footage when there is one
+            let items: Vec<u64> =
+                s.state.project_selection.iter().filter(|i| s.project.item(**i).is_some_and(|x| x.as_media().is_some())).map(|i| i.0).collect();
+            let names: Vec<String> = items.iter().filter_map(|i| s.project.item(filmcraft_project::ItemId(*i)).map(|x| x.name.clone())).collect();
+            let mut d = json!({"mediaText": "", "items": items, "style": "talk", "order": "captured", "removeSilence": true, "transcribe": true, "language": "auto",
+                       "captions": true, "transitions": true, "look": true, "music": "", "duck": true, "narration": "", "vertical": "off", "cover": false, "coverTitle": "",
+                       "zoomCuts": true, "chapters": false, "highlight": false, "highlightSeconds": 45.0, "karaoke": false, "speakerCaptions": true,
+                       "retakes": true, "multicam": false, "reactions": false, "sfxFolder": "", "translate": false, "translateLanguages": "en"});
+            // a second object: one json! literal of every field is past the macro recursion limit
+            let more = json!({"hook": false, "hookSeconds": 5.0, "broll": "", "shorts": false, "shortsCount": 3.0, "thumbnails": false, "thumbnailsCount": 3.0,
+                       "description": false, "export": false, "export_youtube": true, "export_shorts": true, "export_tiktok": false, "export_instagramReels": false,
+                       "export_instagramFeed": false, "export_x": false, "endScreen": false, "endScreenOptions": null, "extra": {},
+                       "preset": "", "presetApplied": "", "presetName": ""});
+            if let (Some(d), Value::Object(more)) = (d.as_object_mut(), more) {
+                d.extend(more);
+            }
+            (d, json!({"names": names}))
+        }
+        "sequence.makeCover" => (json!({"title": "", "candidates": 12.0}), Value::Null),
+        "sequence.zoomJumpCuts" => (json!({"zoom": 110.0}), Value::Null),
+        "sequence.autoChapters" => (json!({"minSeconds": 10.0, "replace": true}), Value::Null),
+        "sequence.makeHighlight" => (json!({"seconds": 45.0, "aspect": "9:16", "captions": true}), Value::Null),
+        "sequence.makeHighlights" => (json!({"count": 3.0, "seconds": 45.0, "aspect": "9:16", "captions": true}), Value::Null),
+        "sequence.addHook" => (json!({"seconds": 5.0}), Value::Null),
+        "sequence.addBroll" => (json!({"folder": "", "seconds": 3.0, "every": 15.0, "match": true}), Value::Null),
+        "sequence.addReactions" => (json!({"sfx": true, "zoom": true, "emphasis": true, "zoomScale": 115.0, "sfxFolder": ""}), Value::Null),
+        "sequence.makeThumbnails" => (json!({"count": 3.0, "title": "", "titleColor": "#ffe14d"}), Value::Null),
+        "export.forPlatforms" => (
+            json!({"youtube": true, "shorts": true, "tiktok": false, "instagramReels": false, "instagramFeed": false, "x": false, "dir": "", "name": "", "thumbnails": true}),
+            Value::Null,
+        ),
+        "sequence.writeDescription" => {
+            (json!({"path": "", "title": "", "chapters": true, "credits": true, "summary": true, "hashtags": true, "maxSummary": 5.0}), Value::Null)
+        }
+        "captions.styleBySpeaker" => (json!({"colors": true, "sides": true}), Value::Null),
+        "captions.translate" => {
+            // the engine Settings chose (LibreTranslate when none); the address and model stay empty = Settings'
+            let engine = match s.prefs.media_analysis.translation_engine.as_str() {
+                e @ ("libretranslate" | "ollama" | "openai") => e,
+                _ => "libretranslate",
+            };
+            (json!({"language": "en", "engine": engine, "url": "", "model": "", "wrap": true, "maxChars": 42.0}), Value::Null)
+        }
+        "captions.exportAll" => (json!({"dir": "", "format": "srt"}), Value::Null),
         "clip.censor" => (json!({"style": "mosaic", "shape": "ellipse", "strength": 50.0, "track": "none"}), Value::Null),
         "sequence.simplify" => {
             let name = s.state.active_sequence.and_then(|q| s.project.item(q)).map(|i| format!("{} (Simplified)", i.name)).unwrap_or_default();
@@ -465,6 +540,12 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
     let mut action: Option<&'static str> = None;
     let mut browse: Option<String> = None;
     let info_only = matches!(d.command.as_str(), "file.mediaProperties" | "clip.sourceSettings" | "help.systemCompatibilityReport");
+    // Auto Edit: the saved settings (name, parameters)
+    let saved: Vec<(String, Value)> = if d.command == "sequence.autoEdit" {
+        app.session.auto_edit_presets.user.iter().map(|x| (x.name.clone(), x.params.clone())).collect()
+    } else {
+        Vec::new()
+    };
     egui::Window::new(crate::i18n::tr_ui(title))
         .id(egui::Id::new(("menu-dialog", title)))
         .collapsible(false)
@@ -789,6 +870,288 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                         RichText::new(crate::i18n::tr_ui("A vertical version with the silences removed and captions; the original is not changed.")).weak(),
                     );
                 }
+                "sequence.autoEdit" => {
+                    let mut options: Vec<(String, String)> = vec![(String::new(), "(none)".to_string())];
+                    options.extend(saved.iter().map(|(n, _)| (n.clone(), n.clone())));
+                    combo(ui, &mut elems, "autoEdit.preset", "Saved settings:", &mut p["preset"], &options);
+                    // choosing one loads its values into the fields
+                    let chosen = p["preset"].as_str().unwrap_or_default().to_string();
+                    if chosen != p["presetApplied"].as_str().unwrap_or_default() {
+                        if let Some((_, params)) = saved.iter().find(|(n, _)| *n == chosen) {
+                            apply_auto_edit_fields(p, &auto_edit_fields(params));
+                            p["presetName"] = json!(chosen);
+                        }
+                        p["presetApplied"] = json!(chosen);
+                    }
+                    ui.horizontal(|ui| {
+                        text(ui, &mut elems, pre, p, "presetName", "Setting name:", 160.0);
+                        let r = ui.button(crate::i18n::tr_ui("Save Settings…"));
+                        push(&mut elems, "autoEdit.savePreset", &r, "Save Settings…");
+                        if r.clicked() {
+                            action = Some("savePreset");
+                        }
+                        let can_delete = p["preset"].as_str().is_some_and(|n| !n.is_empty());
+                        let r = ui.add_enabled(can_delete, egui::Button::new(crate::i18n::tr_ui("Delete")));
+                        push(&mut elems, "autoEdit.deletePreset", &r, "Delete");
+                        if r.clicked() {
+                            action = Some("deletePreset");
+                        }
+                    });
+                    ui.separator();
+                    // the many options scroll when the screen is short; the saved settings above and OK below stay in view
+                    let room = (ctx.content_rect().height() - 230.0).max(240.0);
+                    egui::ScrollArea::vertical().max_height(room).auto_shrink([true, true]).show(ui, |ui| {
+                        ui.label(RichText::new(crate::i18n::tr_ui("Footage")).strong());
+                        let names: Vec<&str> = d.info["names"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+                        if !names.is_empty() {
+                            ui.label(crate::tf!("Selected in the Project panel: {}", "プロジェクトパネルで選択中: {}", names.join(", ")));
+                        }
+                        ui.label(RichText::new(crate::i18n::tr_ui("Video files, one per line:")).weak());
+                        let mut v = p["mediaText"].as_str().unwrap_or_default().to_string();
+                        let r = ui.add(egui::TextEdit::multiline(&mut v).desired_rows(3).desired_width(400.0));
+                        push(&mut elems, "autoEdit.mediaText", &r, "Video files");
+                        if r.changed() {
+                            p["mediaText"] = json!(v);
+                        }
+                        let r = ui.button(crate::i18n::tr_ui("Add Files…"));
+                        push(&mut elems, "autoEdit.addFiles", &r, "Add Files…");
+                        if r.clicked() {
+                            browse = Some("mediaText".into());
+                        }
+                        radios(ui, &mut elems, pre, p, "order", "Order:", &[("captured", "Shooting time"), ("name", "File name"), ("given", "As listed")]);
+                        check(ui, &mut elems, pre, p, "multicam", "The media are several cameras recorded at the same time");
+                        ui.separator();
+                        radios(
+                            ui,
+                            &mut elems,
+                            pre,
+                            p,
+                            "style",
+                            "Style:",
+                            &[("talk", "Talk / Vlog"), ("game", "Gaming"), ("variety", "Variety"), ("cooking", "Cooking"), ("travel", "Travel"), ("unboxing", "Unboxing / Review")],
+                        );
+                        check(ui, &mut elems, pre, p, "removeSilence", "Cut pauses (jump cuts)");
+                        check(ui, &mut elems, pre, p, "transcribe", "Transcribe the speech");
+                        check(ui, &mut elems, pre, p, "retakes", "Cut retakes (a phrase said again; the last take stays)");
+                        let langs = pairs(&["auto", "ja", "zh", "en", "ko", "es", "fr", "de"]);
+                        combo(ui, &mut elems, "autoEdit.language", "Language:", &mut p["language"], &langs);
+                        check(ui, &mut elems, pre, p, "captions", "Add captions");
+                        if p["captions"] == true {
+                            check(ui, &mut elems, pre, p, "karaoke", "Light up the spoken word (karaoke captions)");
+                            check(ui, &mut elems, pre, p, "speakerCaptions", "A colour and side for each speaker");
+                            check(ui, &mut elems, pre, p, "translate", "Translate the captions");
+                            if p["translate"] == true {
+                                text(ui, &mut elems, pre, p, "translateLanguages", "Languages (e.g. en, ko):", 160.0);
+                            }
+                        }
+                        check(ui, &mut elems, pre, p, "reactions", "Reaction effects (sound effects, zoom, emphasized captions)");
+                        ui.horizontal(|ui| {
+                            text(ui, &mut elems, pre, p, "sfxFolder", "Sound effects (folder):", 220.0);
+                            let r = ui.button(crate::i18n::tr_ui("Browse…"));
+                            push(&mut elems, "autoEdit.sfxFolder.browse", &r, "Browse");
+                            if r.clicked() {
+                                browse = Some("sfxFolder".into());
+                            }
+                        });
+                        check(ui, &mut elems, pre, p, "transitions", "Transitions between clips");
+                        check(ui, &mut elems, pre, p, "look", "Colour look of the style");
+                        check(ui, &mut elems, pre, p, "zoomCuts", "Push in on jump cuts (talk styles)");
+                        check(ui, &mut elems, pre, p, "hook", "Opening hook (the best moment first)");
+                        if p["hook"] == true {
+                            number(ui, &mut elems, pre, p, "hookSeconds", "Hook length:", 2.0..=15.0, " s");
+                        }
+                        ui.horizontal(|ui| {
+                            text(ui, &mut elems, pre, p, "broll", "B-roll (folder):", 220.0);
+                            let r = ui.button(crate::i18n::tr_ui("Browse…"));
+                            push(&mut elems, "autoEdit.broll.browse", &r, "Browse");
+                            if r.clicked() {
+                                browse = Some("broll".into());
+                            }
+                        });
+                        check(ui, &mut elems, pre, p, "endScreen", "Add an end screen");
+                        ui.separator();
+                        ui.horizontal(|ui| {
+                            text(ui, &mut elems, pre, p, "music", "Background music (file or folder):", 220.0);
+                            let r = ui.button(crate::i18n::tr_ui("Browse…"));
+                            push(&mut elems, "autoEdit.music.browse", &r, "Browse");
+                            if r.clicked() {
+                                browse = Some("music".into());
+                            }
+                        });
+                        check(ui, &mut elems, pre, p, "duck", "Lower the music under the voice");
+                        text(ui, &mut elems, pre, p, "narration", "Narration text (AI voice):", 260.0);
+                        radios(ui, &mut elems, pre, p, "vertical", "Short video:", &[("off", "None"), ("9:16", "Vertical 9:16"), ("1:1", "Square 1:1"), ("4:5", "Vertical 4:5")]);
+                        check(ui, &mut elems, pre, p, "chapters", "Add chapter markers (YouTube chapters)");
+                        check(ui, &mut elems, pre, p, "highlight", "Make a highlight short");
+                        if p["highlight"] == true {
+                            number(ui, &mut elems, pre, p, "highlightSeconds", "Highlight length:", 15.0..=180.0, " s");
+                        }
+                        check(ui, &mut elems, pre, p, "shorts", "Make several shorts");
+                        if p["shorts"] == true {
+                            number(ui, &mut elems, pre, p, "shortsCount", "How many:", 1.0..=10.0, "");
+                        }
+                        check(ui, &mut elems, pre, p, "cover", "Make a cover image");
+                        check(ui, &mut elems, pre, p, "thumbnails", "Thumbnail candidates");
+                        if p["thumbnails"] == true {
+                            number(ui, &mut elems, pre, p, "thumbnailsCount", "How many:", 1.0..=6.0, "");
+                        }
+                        if p["cover"] == true || p["thumbnails"] == true {
+                            text(ui, &mut elems, pre, p, "coverTitle", "Cover title:", 260.0);
+                        }
+                        check(ui, &mut elems, pre, p, "description", "Write the video description text");
+                        check(ui, &mut elems, pre, p, "export", "Export for each site");
+                        if p["export"] == true {
+                            target_checks(ui, &mut elems, pre, p, "export_");
+                        }
+                        ui.label(
+                            RichText::new(crate::i18n::tr_ui(
+                                "Makes a new sequence from your footage. Everything stays editable on the timeline; one undo removes it. Steps that cannot run (no speech model, no music) are skipped.",
+                            ))
+                            .weak(),
+                        );
+                    });
+                }
+                "sequence.zoomJumpCuts" => {
+                    number(ui, &mut elems, pre, p, "zoom", "Push-in scale:", 101.0..=200.0, " %");
+                    ui.label(RichText::new(crate::i18n::tr_ui("Every other piece of a run of jump cuts on V1 is pushed in, so the cuts read as a change of framing.")).weak());
+                }
+                "sequence.autoChapters" => {
+                    number(ui, &mut elems, pre, p, "minSeconds", "Shortest chapter:", 1.0..=600.0, " s");
+                    check(ui, &mut elems, pre, p, "replace", "Replace the chapter markers there are");
+                    ui.label(RichText::new(crate::i18n::tr_ui("Chapter markers where the footage changes (and at pauses in one long take), titled from the transcript or the clip name.")).weak());
+                }
+                "sequence.makeHighlight" => {
+                    number(ui, &mut elems, pre, p, "seconds", "Length:", 15.0..=180.0, " s");
+                    radios(ui, &mut elems, pre, p, "aspect", "Shape:", &[("9:16", "Vertical 9:16"), ("1:1", "Square 1:1"), ("4:5", "Vertical 4:5"), ("none", "As the sequence")]);
+                    check(ui, &mut elems, pre, p, "captions", "Add captions");
+                    ui.label(RichText::new(crate::i18n::tr_ui("The liveliest part of the sequence (loud, talkative, moving) as a new sequence; the original is not changed.")).weak());
+                }
+                "sequence.makeHighlights" => {
+                    number(ui, &mut elems, pre, p, "count", "How many:", 1.0..=10.0, "");
+                    number(ui, &mut elems, pre, p, "seconds", "Length:", 15.0..=180.0, " s");
+                    radios(ui, &mut elems, pre, p, "aspect", "Shape:", &[("9:16", "Vertical 9:16"), ("1:1", "Square 1:1"), ("4:5", "Vertical 4:5"), ("none", "As the sequence")]);
+                    check(ui, &mut elems, pre, p, "captions", "Add captions");
+                    ui.label(RichText::new(crate::i18n::tr_ui("The liveliest parts that do not overlap, each as a new sequence of its own; the original is not changed.")).weak());
+                }
+                "sequence.addHook" => {
+                    number(ui, &mut elems, pre, p, "seconds", "Length:", 2.0..=15.0, " s");
+                    ui.label(RichText::new(crate::i18n::tr_ui("A copy of the liveliest moment goes at the very start, as a teaser; everything else moves later.")).weak());
+                }
+                "sequence.addBroll" => {
+                    ui.horizontal(|ui| {
+                        text(ui, &mut elems, pre, p, "folder", "B-roll (folder):", 220.0);
+                        let r = ui.button(crate::i18n::tr_ui("Browse…"));
+                        push(&mut elems, "addBroll.folder.browse", &r, "Browse");
+                        if r.clicked() {
+                            browse = Some("folder".into());
+                        }
+                    });
+                    number(ui, &mut elems, pre, p, "seconds", "Each clip:", 1.0..=20.0, " s");
+                    number(ui, &mut elems, pre, p, "every", "About every:", 4.0..=120.0, " s");
+                    check(ui, &mut elems, pre, p, "match", "Where the file name is said");
+                    ui.label(RichText::new(crate::i18n::tr_ui("Cutaway clips go on a free video track above the talk, picture only; the Project panel selection is used when no folder is given.")).weak());
+                }
+                "sequence.addReactions" => {
+                    check(ui, &mut elems, pre, p, "sfx", "Sound effect");
+                    check(ui, &mut elems, pre, p, "zoom", "Punch-in zoom");
+                    if p["zoom"] == true {
+                        number(ui, &mut elems, pre, p, "zoomScale", "Zoom to:", 101.0..=200.0, " %");
+                    }
+                    check(ui, &mut elems, pre, p, "emphasis", "Emphasized caption");
+                    ui.horizontal(|ui| {
+                        text(ui, &mut elems, pre, p, "sfxFolder", "Sound effects (folder):", 220.0);
+                        let r = ui.button(crate::i18n::tr_ui("Browse…"));
+                        push(&mut elems, "addReactions.sfxFolder.browse", &r, "Browse");
+                        if r.clicked() {
+                            browse = Some("sfxFolder".into());
+                        }
+                    });
+                    ui.label(RichText::new(crate::i18n::tr_ui("Where somebody shouts or laughs (loud bursts, exclamations in the transcript): a sound, a quick zoom and a bigger caption. Without a folder the sounds are made by the editor.")).weak());
+                }
+                "sequence.makeThumbnails" => {
+                    number(ui, &mut elems, pre, p, "count", "How many:", 1.0..=6.0, "");
+                    text(ui, &mut elems, pre, p, "title", "Title:", 260.0);
+                    text(ui, &mut elems, pre, p, "titleColor", "Title colour:", 100.0);
+                    ui.label(RichText::new(crate::i18n::tr_ui("The most striking frames that are not near each other, each as a PNG next to the project.")).weak());
+                }
+                "export.forPlatforms" => {
+                    target_checks(ui, &mut elems, pre, p, "");
+                    ui.horizontal(|ui| {
+                        text(ui, &mut elems, pre, p, "dir", "Folder:", 240.0);
+                        let r = ui.button(crate::i18n::tr_ui("Browse…"));
+                        push(&mut elems, "exportForPlatforms.dir.browse", &r, "Browse");
+                        if r.clicked() {
+                            browse = Some("dir".into());
+                        }
+                    });
+                    text(ui, &mut elems, pre, p, "name", "Name:", 240.0);
+                    check(ui, &mut elems, pre, p, "thumbnails", "Also make thumbnail candidates (YouTube)");
+                    ui.label(RichText::new(crate::i18n::tr_ui("One file per site, each in its own shape, size and loudness (-14 LUFS). The vertical version is made from this sequence once. Without a folder, files go next to the project.")).weak());
+                }
+                "sequence.writeDescription" => {
+                    text(ui, &mut elems, pre, p, "title", "Title:", 260.0);
+                    check(ui, &mut elems, pre, p, "summary", "Summary of what is said");
+                    if p["summary"] == true {
+                        number(ui, &mut elems, pre, p, "maxSummary", "Summary lines:", 1.0..=20.0, "");
+                    }
+                    check(ui, &mut elems, pre, p, "chapters", "Chapters (0:00 list)");
+                    check(ui, &mut elems, pre, p, "credits", "Music credits");
+                    check(ui, &mut elems, pre, p, "hashtags", "Hashtags");
+                    text(ui, &mut elems, pre, p, "path", "Save to (file):", 260.0);
+                    ui.label(RichText::new(crate::i18n::tr_ui("A text file for the description box. The summary picks sentences from the transcript; nothing is generated. Without a path it is saved next to the project.")).weak());
+                }
+                "captions.styleBySpeaker" => {
+                    check(ui, &mut elems, pre, p, "colors", "A colour for each speaker");
+                    check(ui, &mut elems, pre, p, "sides", "First speaker left, second right");
+                    ui.label(RichText::new(crate::i18n::tr_ui("For every caption track of the sequence; the speakers come from the transcript.")).weak());
+                }
+                "captions.translate" => {
+                    let langs: Vec<(String, String)> = filmcraft_engine::translate::DIALOG_LANGUAGES
+                        .iter()
+                        .map(|c| (c.to_string(), filmcraft_engine::translate::lang(c).map(|l| l.name).unwrap_or_else(|| c.to_string())))
+                        .collect();
+                    combo(ui, &mut elems, "translateCaptions.language", "Translate into:", &mut p["language"], &langs);
+                    let engines = vec![
+                        ("libretranslate".to_string(), "LibreTranslate".to_string()),
+                        ("ollama".to_string(), "Ollama".to_string()),
+                        ("openai".to_string(), "OpenAI-compatible server".to_string()),
+                        ("speech".to_string(), "Speech model (English only)".to_string()),
+                    ];
+                    combo(ui, &mut elems, "translateCaptions.engine", "Engine:", &mut p["engine"], &engines);
+                    if p["engine"] != "speech" {
+                        text(ui, &mut elems, pre, p, "url", "Server address:", 260.0);
+                        if p["engine"] != "libretranslate" {
+                            text(ui, &mut elems, pre, p, "model", "Model:", 200.0);
+                        }
+                    }
+                    check(ui, &mut elems, pre, p, "wrap", "Break the lines for the language");
+                    if p["wrap"] == true {
+                        number(ui, &mut elems, pre, p, "maxChars", "Characters per line:", 4.0..=200.0, "");
+                    }
+                    ui.label(
+                        RichText::new(crate::i18n::tr_ui(
+                            "The first caption track is translated into a new caption track with the same timings and style. Leave the address empty to use Settings ▸ Media Analysis.",
+                        ))
+                        .weak(),
+                    );
+                }
+                "captions.exportAll" => {
+                    ui.horizontal(|ui| {
+                        text(ui, &mut elems, pre, p, "dir", "Folder:", 260.0);
+                        let r = ui.button(crate::i18n::tr_ui("Browse…"));
+                        push(&mut elems, "exportAllCaptions.dir.browse", &r, "Browse");
+                        if r.clicked() {
+                            browse = Some("dir".into());
+                        }
+                    });
+                    radios(ui, &mut elems, pre, p, "format", "Format:", &[("srt", "SubRip (.srt)"), ("vtt", "WebVTT (.vtt)")]);
+                    ui.label(RichText::new(crate::i18n::tr_ui("One file per caption track, named after the sequence and the track's language, for uploading subtitles in several languages.")).weak());
+                }
+                "sequence.makeCover" => {
+                    text(ui, &mut elems, pre, p, "title", "Title:", 260.0);
+                    number(ui, &mut elems, pre, p, "candidates", "Frames to compare:", 1.0..=48.0, "");
+                    ui.label(RichText::new(crate::i18n::tr_ui("The most striking frame of the sequence is exported as a PNG next to the project.")).weak());
+                }
                 "clip.censor" => {
                     radios(ui, &mut elems, pre, p, "style", "Style:", &[("mosaic", "Mosaic"), ("blur", "Blur")]);
                     radios(ui, &mut elems, pre, p, "shape", "Shape:", &[("ellipse", "Ellipse"), ("rectangle", "Rectangle")]);
@@ -917,7 +1280,20 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
     for (id, r, l) in elems {
         app.auto.add(&id, r, &l);
     }
-    if let Some(k) = browse
+    if d.command == "sequence.autoEdit" && browse.as_deref() == Some("mediaText") {
+        // Add Files…: video files appended to the list
+        let files = app.hooks.pick_files.as_mut().map(|f| f(&["mp4", "mov", "m4v", "mkv", "webm", "avi", "mts", "mxf"])).unwrap_or_default();
+        if !files.is_empty() {
+            let mut t = d.params["mediaText"].as_str().unwrap_or_default().trim_end().to_string();
+            for f in files {
+                if !t.is_empty() {
+                    t.push('\n');
+                }
+                t.push_str(&f);
+            }
+            d.params["mediaText"] = json!(t);
+        }
+    } else if let Some(k) = browse
         && let Some(dir) = app.hooks.pick_folder.as_mut().and_then(|f| f())
     {
         d.params[k.as_str()] = json!(dir);
@@ -929,6 +1305,35 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
         Some("cancel") => {
             app.ui.extras.dialog = None;
             return;
+        }
+        Some("savePreset") => {
+            let name = d.params["presetName"].as_str().unwrap_or_default().trim().to_string();
+            if name.is_empty() {
+                d.error = crate::i18n::t("Enter a name for the settings.", "設定の名前を入力してください。").to_string();
+            } else {
+                let q = auto_edit_params(&d.params);
+                match app.session.execute("autoEdit.presets.save", json!({"name": name, "params": q})) {
+                    Ok(_) => {
+                        d.error.clear();
+                        d.params["preset"] = json!(name);
+                        d.params["presetApplied"] = json!(name);
+                        app.ui.status = crate::tf!("Saved the settings {}", "設定「{}」を保存しました", name);
+                    }
+                    Err(e) => d.error = e.to_string(),
+                }
+            }
+        }
+        Some("deletePreset") => {
+            let name = d.params["preset"].as_str().unwrap_or_default().to_string();
+            match app.session.execute("autoEdit.presets.delete", json!({"name": name})) {
+                Ok(_) => {
+                    d.error.clear();
+                    d.params["preset"] = json!("");
+                    d.params["presetApplied"] = json!("");
+                    app.ui.status = crate::tf!("Deleted the settings {}", "設定「{}」を削除しました", name);
+                }
+                Err(e) => d.error = e.to_string(),
+            }
         }
         Some("ok") => match run(app, &d) {
             Ok(Some(info)) => d.info["result"] = json!(info),
@@ -976,6 +1381,143 @@ fn run(app: &mut FilmcraftApp, d: &ClipDialogDraft) -> Result<Option<String>, St
         "file.saveAsTemplate" => {
             let r = s.execute("file.saveAsTemplate", p.clone()).map_err(|e| e.to_string())?;
             app.ui.status = crate::tf!("Saved template {}", "テンプレート {} を保存しました", r["path"].as_str().unwrap_or_default());
+            Ok(None)
+        }
+        "sequence.autoEdit" => {
+            let q = auto_edit_params(p);
+            let r = s.execute("sequence.autoEdit", q).map_err(|e| e.to_string())?;
+            let skipped: Vec<&str> = r["skipped"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            app.ui.status = if skipped.is_empty() {
+                crate::tf!("Auto Edit: {} ({:.1} s)", "自動編集: {}（{:.1} 秒）", r["name"].as_str().unwrap_or_default(), r["seconds"].as_f64().unwrap_or(0.0))
+            } else {
+                crate::tf!("Auto Edit done; skipped: {}", "自動編集が完了しました。スキップ: {}", skipped.join(" / "))
+            };
+            Ok(None)
+        }
+        "sequence.autoChapters" => {
+            let r = s.execute("sequence.autoChapters", p.clone()).map_err(|e| e.to_string())?;
+            app.ui.status = crate::tf!("Added {} chapter markers", "チャプターマーカーを {} 個追加しました", r["added"].as_u64().unwrap_or(0));
+            Ok(None)
+        }
+        "sequence.makeHighlight" => {
+            let r = s.execute("sequence.makeHighlight", p.clone()).map_err(|e| e.to_string())?;
+            app.ui.status = crate::tf!(
+                "Highlight: {:.0}–{:.0} s",
+                "見どころ: {:.0}〜{:.0} 秒",
+                r["startSeconds"].as_f64().unwrap_or(0.0),
+                r["startSeconds"].as_f64().unwrap_or(0.0) + r["seconds"].as_f64().unwrap_or(0.0)
+            );
+            Ok(None)
+        }
+        "sequence.makeHighlights" => {
+            let q = json!({"count": p["count"].as_f64().unwrap_or(3.0).round().clamp(1.0, 10.0), "seconds": p["seconds"].as_f64().unwrap_or(45.0).clamp(15.0, 180.0),
+                           "aspect": p["aspect"].clone(), "captions": p["captions"].clone()});
+            let r = s.execute("sequence.makeHighlights", q).map_err(|e| e.to_string())?;
+            app.ui.status = crate::tf!("Made {} shorts", "ショートを {} 本作りました", r["count"].as_u64().unwrap_or(0));
+            Ok(None)
+        }
+        "sequence.addHook" => {
+            let r = s.execute("sequence.addHook", json!({"seconds": p["seconds"].as_f64().unwrap_or(5.0).clamp(2.0, 15.0)})).map_err(|e| e.to_string())?;
+            app.ui.status = crate::tf!(
+                "Hook: {:.1} s from {:.0} s",
+                "冒頭フック: {:.0} 秒からの {:.1} 秒",
+                r["seconds"].as_f64().unwrap_or(0.0),
+                r["fromSeconds"].as_f64().unwrap_or(0.0)
+            );
+            Ok(None)
+        }
+        "sequence.addBroll" => {
+            let r = s.execute("sequence.addBroll", broll_params(p, &s.state.project_selection)).map_err(|e| e.to_string())?;
+            app.ui.status = crate::tf!("Placed {} B-roll clips", "B ロールを {} 本置きました", r["placed"].as_u64().unwrap_or(0));
+            Ok(None)
+        }
+        "sequence.addReactions" => {
+            let mut q = json!({"sfx": p["sfx"] != false, "zoom": p["zoom"] != false, "emphasis": p["emphasis"] != false,
+                               "zoomScale": p["zoomScale"].as_f64().unwrap_or(115.0).clamp(101.0, 200.0)});
+            if let Some(f) = p["sfxFolder"].as_str().map(|f| f.trim().trim_matches('"')).filter(|f| !f.is_empty()) {
+                q["sfxFolder"] = json!(f);
+            }
+            let r = s.execute("sequence.addReactions", q).map_err(|e| e.to_string())?;
+            app.ui.status =
+                crate::tf!("Added reaction effects at {} moments", "{} か所にリアクション演出を追加しました", r["moments"].as_array().map_or(0, Vec::len));
+            Ok(None)
+        }
+        "sequence.makeThumbnails" => {
+            let mut q = json!({"count": p["count"].as_f64().unwrap_or(3.0).round().clamp(1.0, 6.0)});
+            if let Some(t) = p["title"].as_str().filter(|t| !t.trim().is_empty()) {
+                q["title"] = json!(t);
+            }
+            if let Some(c) = p["titleColor"].as_str().map(str::trim).filter(|c| !c.is_empty()) {
+                q["titleColor"] = json!(c);
+            }
+            let r = s.execute("sequence.makeThumbnails", q).map_err(|e| e.to_string())?;
+            app.ui.status = crate::tf!("Exported {} thumbnail candidates", "サムネイル候補を {} 枚書き出しました", r["count"].as_u64().unwrap_or(0));
+            Ok(None)
+        }
+        "captions.translate" => {
+            let mut q = json!({"language": p["language"], "engine": p["engine"], "wrap": p["wrap"] == true});
+            if p["wrap"] == true {
+                q["maxChars"] = json!(p["maxChars"].as_f64().unwrap_or(42.0).round().clamp(4.0, 200.0));
+            }
+            if p["engine"] != "speech" {
+                for k in ["url", "model"] {
+                    if let Some(v) = p[k].as_str().map(str::trim).filter(|v| !v.is_empty()) {
+                        q[k] = json!(v);
+                    }
+                }
+            }
+            let r = s.execute("captions.translate", q).map_err(|e| e.to_string())?;
+            app.ui.status = crate::tf!("Translated captions into {}", "字幕を {} に翻訳しました", r["name"].as_str().unwrap_or_default());
+            Ok(None)
+        }
+        "captions.exportAll" => {
+            let dir = p["dir"]
+                .as_str()
+                .map(|d| d.trim().trim_matches('"'))
+                .filter(|d| !d.is_empty())
+                .ok_or_else(|| crate::i18n::t("Choose a folder", "フォルダーを選んでください").to_string())?;
+            let r = s.execute("captions.exportAll", json!({"dir": dir, "format": p["format"]})).map_err(|e| e.to_string())?;
+            app.ui.status = crate::tf!("Exported {} caption files", "字幕ファイルを {} 個書き出しました", r["files"].as_array().map_or(0, Vec::len));
+            Ok(None)
+        }
+        "export.forPlatforms" => {
+            let targets = export_targets(p, "");
+            if targets.is_empty() {
+                return Err(crate::i18n::t("Tick at least one site.", "書き出すサイトを 1 つ以上選んでください。").into());
+            }
+            let mut q = json!({"targets": targets, "thumbnails": p["thumbnails"] == true});
+            for k in ["dir", "name"] {
+                if let Some(v) = p[k].as_str().map(|v| v.trim().trim_matches('"')).filter(|v| !v.is_empty()) {
+                    q[k] = json!(v);
+                }
+            }
+            let r = s.execute("export.forPlatforms", q).map_err(|e| e.to_string())?;
+            app.ui.status = crate::tf!(
+                "Exporting {} files (see Progress)",
+                "{} 本を書き出しています(「進行状況」を参照)",
+                r["files"].as_array().map(Vec::len).unwrap_or(0)
+            );
+            Ok(None)
+        }
+        "sequence.writeDescription" => {
+            let mut q = json!({"chapters": p["chapters"] != false, "credits": p["credits"] != false, "summary": p["summary"] != false, "hashtags": p["hashtags"] != false,
+                               "maxSummary": p["maxSummary"].as_f64().unwrap_or(5.0).round().clamp(1.0, 20.0)});
+            for k in ["path", "title"] {
+                if let Some(v) = p[k].as_str().map(|v| v.trim().trim_matches('"')).filter(|v| !v.is_empty()) {
+                    q[k] = json!(v);
+                }
+            }
+            let r = s.execute("sequence.writeDescription", q).map_err(|e| e.to_string())?;
+            app.ui.status = crate::tf!("Description written: {}", "説明文を書き出しました: {}", r["path"].as_str().unwrap_or_default());
+            Ok(None)
+        }
+        "sequence.makeCover" => {
+            let mut q = json!({"candidates": p["candidates"].as_f64().unwrap_or(12.0).round().clamp(1.0, 48.0) as u64});
+            if let Some(t) = p["title"].as_str().filter(|t| !t.trim().is_empty()) {
+                q["title"] = json!(t);
+            }
+            let r = s.execute("sequence.makeCover", q).map_err(|e| e.to_string())?;
+            app.ui.status = crate::tf!("Cover image: {}", "カバー画像: {}", r["path"].as_str().unwrap_or_default());
             Ok(None)
         }
         "clip.sceneEditDetection" => {
@@ -1065,4 +1607,270 @@ pub fn search_bin_rows(
             draw_items(app, ui, &bin, row, actions);
         }
     }
+}
+
+/// The Auto Edit dialog's fields as `sequence.autoEdit` parameters: the file list (one path per
+/// line) becomes `media`, empty texts are left out, "None" short video is `false`.
+pub fn auto_edit_params(p: &Value) -> Value {
+    let mut q = json!({});
+    let media: Vec<String> =
+        p["mediaText"].as_str().unwrap_or_default().lines().map(|l| l.trim().trim_matches('"').to_string()).filter(|l| !l.is_empty()).collect();
+    if !media.is_empty() {
+        q["media"] = json!(media);
+    }
+    if p["items"].as_array().is_some_and(|a| !a.is_empty()) {
+        q["items"] = p["items"].clone();
+    }
+    for k in ["style", "order", "removeSilence", "transcribe", "captions", "transitions", "look", "duck", "cover", "chapters", "speakerCaptions"] {
+        if !p[k].is_null() {
+            q[k] = p[k].clone();
+        }
+    }
+    for k in ["music", "narration", "coverTitle"] {
+        if let Some(v) = p[k].as_str().map(str::trim).filter(|v| !v.is_empty()) {
+            q[k] = json!(v);
+        }
+    }
+    if let Some(l) = p["language"].as_str().filter(|l| !l.is_empty() && *l != "auto") {
+        q["language"] = json!(l);
+    }
+    // ticked: the style decides how far (talk styles push in, travel and cooking do not)
+    if p["zoomCuts"] == false {
+        q["zoomCuts"] = json!(false);
+    }
+    if p["highlight"] == true {
+        q["highlight"] = json!(p["highlightSeconds"].as_f64().unwrap_or(45.0).round().clamp(15.0, 180.0));
+    }
+    // unticked: the style decides (gaming, variety and unboxing light up the words)
+    if p["karaoke"] == true {
+        q["karaoke"] = json!(true);
+    }
+    // ticked: the style decides (cooking and travel keep their takes); unticked turns it off
+    if p["retakes"] == false {
+        q["retakes"] = json!(false);
+    }
+    // the media are simultaneous cameras of one recording
+    if p["multicam"] == true {
+        q["multicam"] = json!(true);
+    }
+    // unticked: the style decides (gaming and variety have reactions on)
+    if p["reactions"] == true {
+        q["reactions"] = json!(true);
+    }
+    if let Some(f) = p["sfxFolder"].as_str().map(str::trim).filter(|f| !f.is_empty()) {
+        q["sfxFolder"] = json!(f.trim_matches('"'));
+    }
+    if p["hook"] == true {
+        q["hook"] = json!(p["hookSeconds"].as_f64().unwrap_or(5.0).clamp(2.0, 15.0));
+    }
+    if let Some(b) = p["broll"].as_str().map(str::trim).filter(|b| !b.is_empty()) {
+        q["broll"] = json!(b.trim_matches('"'));
+    }
+    if p["shorts"] == true {
+        q["shorts"] = json!(p["shortsCount"].as_f64().unwrap_or(3.0).round().clamp(1.0, 10.0));
+    }
+    if p["thumbnails"] == true {
+        q["thumbnails"] = json!(p["thumbnailsCount"].as_f64().unwrap_or(3.0).round().clamp(1.0, 6.0));
+    }
+    // "en, ko" -> ["en", "ko"]
+    if p["translate"] == true {
+        let langs: Vec<&str> =
+            p["translateLanguages"].as_str().unwrap_or_default().split([',', ' ', '、', ';']).map(str::trim).filter(|l| !l.is_empty()).take(8).collect();
+        if !langs.is_empty() {
+            q["translate"] = json!(langs);
+        }
+    }
+    if p["description"] == true {
+        q["description"] = json!(true);
+    }
+    if p["export"] == true {
+        let targets = export_targets(p, "export_");
+        if !targets.is_empty() {
+            q["export"] = json!(targets);
+        }
+    }
+    q["vertical"] = match p["vertical"].as_str() {
+        Some(a @ ("9:16" | "1:1" | "4:5")) => json!(a),
+        _ => json!(false),
+    };
+    if p["endScreen"] == true {
+        // the options a loaded setting carried (seconds, layout…), else the defaults
+        q["endScreen"] = if p["endScreenOptions"].as_object().is_some_and(|o| !o.is_empty()) { p["endScreenOptions"].clone() } else { json!(true) };
+    }
+    // parameters of a loaded setting the dialog has no field for (voice, thresholds…)
+    if let Some(extra) = p["extra"].as_object() {
+        for (k, v) in extra {
+            if q.get(k).is_none() {
+                q[k.as_str()] = v.clone();
+            }
+        }
+    }
+    q
+}
+
+/// The sites a dialog's check boxes (`<prefix><target id>`) have ticked, in export order.
+pub fn export_targets(p: &Value, prefix: &str) -> Vec<&'static str> {
+    filmcraft_engine::publish::TARGETS.iter().map(|t| t.id).filter(|id| p[format!("{prefix}{id}").as_str()] == true).collect()
+}
+
+/// One check box per site: `<prefix><target id>`.
+fn target_checks(ui: &mut egui::Ui, elems: &mut Elems, pre: &str, p: &mut Value, prefix: &str) {
+    for (id, label) in [
+        ("youtube", "YouTube"),
+        ("shorts", "YouTube Shorts"),
+        ("tiktok", "TikTok"),
+        ("instagramReels", "Instagram Reels"),
+        ("instagramFeed", "Instagram Feed (4:5)"),
+        ("x", "X (Twitter)"),
+    ] {
+        check(ui, elems, pre, p, &format!("{prefix}{id}"), label);
+    }
+}
+
+/// Dialog fields handled by [`auto_edit_params`]; everything else a saved setting holds goes to `extra`.
+const AUTO_EDIT_FIELD_PARAMS: [&str; 33] = [
+    "style",
+    "order",
+    "removeSilence",
+    "transcribe",
+    "language",
+    "captions",
+    "transitions",
+    "look",
+    "music",
+    "duck",
+    "narration",
+    "vertical",
+    "cover",
+    "coverTitle",
+    "zoomCuts",
+    "chapters",
+    "highlight",
+    "karaoke",
+    "speakerCaptions",
+    "hook",
+    "broll",
+    "shorts",
+    "thumbnails",
+    "endScreen",
+    "retakes",
+    "multicam",
+    "reactions",
+    "sfxFolder",
+    "translate",
+    "description",
+    "export",
+    "media",
+    "items",
+];
+
+/// The inverse of [`auto_edit_params`]: the dialog fields for saved `sequence.autoEdit` parameters
+/// (what is not given gets the dialog's default; the file list and the Project panel items are not
+/// part of a saved setting and are not set). Parameters without a field of their own are kept in
+/// `extra`, so saving the loaded setting again does not lose them.
+pub fn auto_edit_fields(params: &Value) -> Value {
+    let flag = |k: &str, default: bool| params.get(k).and_then(Value::as_bool).unwrap_or(default);
+    let text = |k: &str| params.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+    // true, a number (= on, with that value) or a path (= on)
+    let counted = |k: &str, default: f64| -> (bool, f64) {
+        match params.get(k) {
+            Some(Value::Bool(b)) => (*b, default),
+            Some(v) => v.as_f64().filter(|x| x.is_finite()).map_or((false, default), |x| (true, x)),
+            None => (false, default),
+        }
+    };
+    let on = |k: &str| match params.get(k) {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) => !s.is_empty(),
+        _ => false,
+    };
+    let (highlight, highlight_s) = counted("highlight", 45.0);
+    let (hook, hook_s) = counted("hook", 5.0);
+    let (shorts, shorts_n) = counted("shorts", 3.0);
+    let (thumbs, thumbs_n) = counted("thumbnails", 3.0);
+    let end = params.get("endScreen");
+    let end_on = match end {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Object(_)) => true,
+        _ => false,
+    };
+    // translate: "en" or ["en", "ko"] -> the languages field
+    let langs: Vec<&str> = match params.get("translate") {
+        Some(Value::String(l)) => vec![l.as_str()],
+        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).collect(),
+        _ => Vec::new(),
+    };
+    // export: true (= YouTube and Shorts) or a list of sites
+    let sites: Vec<&str> = match params.get("export") {
+        Some(Value::Bool(true)) => vec!["youtube", "shorts"],
+        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).collect(),
+        _ => Vec::new(),
+    };
+    let mut extra = serde_json::Map::new();
+    if let Some(o) = params.as_object() {
+        for (k, v) in o {
+            if !AUTO_EDIT_FIELD_PARAMS.contains(&k.as_str()) {
+                extra.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    let mut fields = json!({
+        "style": params.get("style").and_then(Value::as_str).unwrap_or("talk"),
+        "order": params.get("order").and_then(Value::as_str).unwrap_or("captured"),
+        "removeSilence": flag("removeSilence", true), "transcribe": flag("transcribe", true),
+        "language": params.get("language").and_then(Value::as_str).filter(|l| !l.is_empty()).unwrap_or("auto"),
+        "captions": flag("captions", true), "transitions": flag("transitions", true), "look": flag("look", true) || params.get("look").is_some_and(Value::is_string),
+        "music": text("music"), "duck": flag("duck", true), "narration": text("narration"),
+        "vertical": match params.get("vertical") {
+            Some(Value::String(a)) if matches!(a.as_str(), "9:16" | "1:1" | "4:5") => json!(a),
+            Some(Value::Bool(true)) => json!("9:16"),
+            _ => json!("off"),
+        },
+        "cover": on("cover"), "coverTitle": text("coverTitle"),
+        "zoomCuts": params.get("zoomCuts").is_none_or(|v| !matches!(v, Value::Bool(false))),
+        "chapters": on("chapters"),
+        "highlight": highlight, "highlightSeconds": highlight_s.clamp(15.0, 180.0),
+        "karaoke": flag("karaoke", false), "speakerCaptions": flag("speakerCaptions", true),
+        "hook": hook, "hookSeconds": hook_s.clamp(2.0, 15.0),
+        "broll": text("broll"),
+        "shorts": shorts, "shortsCount": shorts_n.round().clamp(1.0, 10.0),
+        "thumbnails": thumbs, "thumbnailsCount": thumbs_n.round().clamp(1.0, 6.0),
+    });
+    // a second object: one json! literal of every field is past the macro recursion limit
+    let more = json!({
+        "retakes": flag("retakes", true), "multicam": flag("multicam", false),
+        "reactions": matches!(params.get("reactions"), Some(Value::Bool(true)) | Some(Value::Object(_))), "sfxFolder": text("sfxFolder"),
+        "translate": !langs.is_empty(), "translateLanguages": if langs.is_empty() { "en".to_string() } else { langs.join(", ") },
+        "description": on("description"), "export": !sites.is_empty(),
+        "export_youtube": sites.contains(&"youtube") || sites.is_empty(), "export_shorts": sites.contains(&"shorts") || sites.is_empty(),
+        "export_tiktok": sites.contains(&"tiktok"), "export_instagramReels": sites.contains(&"instagramReels"),
+        "export_instagramFeed": sites.contains(&"instagramFeed"), "export_x": sites.contains(&"x"),
+        "endScreen": end_on, "endScreenOptions": if let Some(Value::Object(o)) = end { json!(o) } else { Value::Null },
+        "extra": extra,
+    });
+    if let (Some(f), Value::Object(more)) = (fields.as_object_mut(), more) {
+        f.extend(more);
+    }
+    fields
+}
+
+/// Sets the fields of [`auto_edit_fields`] on the dialog parameters `p` (the footage stays).
+pub fn apply_auto_edit_fields(p: &mut Value, fields: &Value) {
+    if let Some(o) = fields.as_object() {
+        for (k, v) in o {
+            p[k.as_str()] = v.clone();
+        }
+    }
+}
+
+/// The Add B-roll dialog's fields as `sequence.addBroll` parameters: the folder when one is given,
+/// else the media items selected in the Project panel.
+pub fn broll_params(p: &Value, selection: &[filmcraft_project::ItemId]) -> Value {
+    let mut q = json!({"seconds": p["seconds"].as_f64().unwrap_or(3.0).clamp(1.0, 20.0), "every": p["every"].as_f64().unwrap_or(15.0).clamp(4.0, 120.0),
+                       "match": p["match"] != false});
+    match p["folder"].as_str().map(|f| f.trim().trim_matches('"')).filter(|f| !f.is_empty()) {
+        Some(f) => q["folder"] = json!(f),
+        None => q["items"] = json!(selection.iter().map(|i| i.0).collect::<Vec<_>>()),
+    }
+    q
 }
